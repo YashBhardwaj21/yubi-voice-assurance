@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yubi-voice-assurance"
+version = "0.1.0"
+description = "Yubi Voice Assurance Platform (YVAP) — Independent runtime guard, call audit, and outcome reconciliation for autonomous AI voice agents."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "cryptography>=43.0.0,<45.0.0",
+    "fastapi>=0.115.0,<1.0.0",
+    "numpy>=2.0.0,<3.0.0",
+    "prometheus-client>=0.21.0,<1.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "pyyaml>=6.0.2,<7.0.0",
+    "scikit-learn>=1.5.0,<2.0.0",
+    "scipy>=1.14.0,<2.0.0",
+    "tzdata>=2024.2",
+    "uvicorn>=0.32.0,<1.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "bandit>=1.7.10,<2.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "hypothesis>=6.115.0,<7.0.0",
+    "mypy>=1.13.0,<2.0.0",
+    "pip-audit>=2.7.0,<3.0.0",
+    "pytest>=8.3.0,<9.0.0",
+    "pytest-asyncio>=0.24.0,<1.0.0",
+    "ruff>=0.7.0,<1.0.0",
+    "types-pyyaml>=6.0.12.20240917",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+exclude = ["src/ui"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+mypy_path = ["."]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

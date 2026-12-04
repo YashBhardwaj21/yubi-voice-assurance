@@ -1,0 +1,43 @@
+# Python & virtual environments
+.venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+**/*secret*
+**/*private-key*
+**/*credential*
+
+# Local runtime state & databases
+runtime_state/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+
+# Generated operational artifacts (keep directory marker only)
+artifacts/*
+!artifacts/.gitkeep
+
+# Raw/private data & temporary model checkpoints
+data/raw/
+data/private/
+data/evidence/
+models/checkpoints/
+models/tmp/
+
+docs/
