@@ -7,6 +7,7 @@ import json
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from src.application.policy_service import PolicyService, make_ulid
@@ -18,13 +19,15 @@ from src.domain.entities import (
     EvidenceSpan,
     MonitorVerdict,
     OutboxEvent,
+    Probability,
     SemanticScoreRequest,
     SemanticScoreResult,
     SoREventPayload,
     TelemetryRecord,
     TenantContext,
+    TurnEvent,
 )
-from src.domain.enums import OutboxStatus, ReconciliationStatus, Speaker
+from src.domain.enums import OutboxStatus, ReconciliationStatus, Speaker, Verdict
 from src.domain.pii import detect_pii_in_text, redact_text
 from src.domain.ports import (
     EvidenceVault,
@@ -58,6 +61,9 @@ from src.policy.ast import (
 )
 from src.policy.compiler import CompiledPolicyBundle, CompiledRulePlan
 from src.policy.resolver import PolicyResolutionKey
+
+_MAX_LEDGER_RETRIES = 5
+_MAX_SEMANTIC_CONTEXT_TURNS = 3
 
 
 def _instantiate_monitor(
@@ -234,6 +240,19 @@ def _compute_record_hash(record: CallAuditRecord) -> str:
     return hashlib.sha256(f"{prefix}|{canonical}".encode()).hexdigest()
 
 
+def _turn_evidence_span(turn: TurnEvent) -> EvidenceSpan:
+    text = turn.text or ""
+    return EvidenceSpan(
+        turn_index=turn.sequence_no,
+        speaker=turn.speaker,
+        redacted_excerpt=_scrub_text_pii(text),
+        orig_start=0,
+        orig_end=len(text),
+        timestamp_utc=turn.occurred_at_utc,
+        event_id=turn.event_id,
+    )
+
+
 class AuditService:
     """Warm Path call audit orchestration service."""
 
@@ -304,15 +323,16 @@ class AuditService:
                 monitor.on_event(event)
         raw_verdicts = [monitor.finalize() for monitor in monitors]
 
-        semantic_result, semantic_version = await self._run_semantic_scorer(
+        semantic_verdicts, semantic_version = await self._evaluate_semantic_rules(
+            compiled=compiled,
             session=session,
             tenant=tenant,
             timeout_ms=semantic_timeout_ms,
         )
 
         decision: AggregatedDecision = self._aggregator.aggregate(
-            raw_verdicts,
-            semantic_result=semantic_result,
+            [*raw_verdicts, *semantic_verdicts],
+            semantic_result=None,
             reconciliation_status=reconciliation_status,
             stream_complete=(session.ended_at_utc is not None),
         )
@@ -329,74 +349,23 @@ class AuditService:
         )
 
         partition_key = f"{tenant.tenant_id}:{session.vertical.value}"
-        prev_hash = await self._ledger.get_partition_head(
-            tenant_id=tenant.tenant_id,
-            partition_key=partition_key,
-        )
-        _, existing_count = await self._ledger.query_audits(
-            tenant=tenant,
-            query=AuditQuery(vertical=session.vertical, limit=1, offset=0),
-        )
-        sequence_in_partition = existing_count + 1
-
         audit_id = make_ulid("aud")
         policy_ids = tuple(p.pack_id for p in compiled.composition.constituent_packs)
-        draft_record = CallAuditRecord(
+        record = await self._persist_audit_atomic(
             audit_id=audit_id,
-            call_id=session.call_id,
-            tenant_id=tenant.tenant_id,
-            vertical=session.vertical,
-            workflow_id=session.workflow_id,
-            business_unit_id=session.business_unit_id,
-            agent_metadata=session.agent_metadata,
-            policy_bundle_sha256=compiled.canonical_sha256,
+            session=session,
+            tenant=tenant,
+            compiled=compiled,
             policy_ids=policy_ids,
-            rules_engine_version=compiled.rules_engine_version,
-            semantic_model_version=semantic_version,
-            lifecycle_status=decision.lifecycle_status,
-            aggregate_outcome=decision.aggregate_outcome,
-            verdicts=scrubbed_verdicts,
-            input_sha256=input_sha,
+            semantic_version=semantic_version,
+            decision=decision,
+            scrubbed_verdicts=scrubbed_verdicts,
+            input_sha=input_sha,
             partition_key=partition_key,
-            sequence_in_partition=sequence_in_partition,
-            prev_hash=prev_hash,
-            record_version=1,
-            previous_version_record_hash=None,
-            record_hash="0" * 64,
-            created_at_utc=ts,
-            updated_at_utc=ts,
-            finalized_at_utc=(
-                ts if decision.lifecycle_status.value == "FINALIZED" else None
-            ),
+            evidence_ref=evidence.evidence_reference,
+            ts=ts,
             reconciliation_status=reconciliation_status,
         )
-        record_hash = _compute_record_hash(draft_record)
-        record = draft_record.model_copy(update={"record_hash": record_hash})
-
-        async with self._ledger.transaction() as tx:
-            await self._ledger.append_audit(tx, record)
-            if self._outbox is not None:
-                outbox_payload = json.dumps(
-                    {
-                        "audit_id": audit_id,
-                        "call_id": session.call_id,
-                        "aggregate_outcome": record.aggregate_outcome.value,
-                        "evidence_reference": evidence.evidence_reference,
-                    },
-                    sort_keys=True,
-                    separators=(",", ":"),
-                ).encode("utf-8")
-                outbox_event = OutboxEvent(
-                    event_id=make_ulid("evt"),
-                    tenant_id=tenant.tenant_id,
-                    aggregate_id=audit_id,
-                    event_type="CALL_AUDIT_RECORDED",
-                    payload_reference=evidence.evidence_reference,
-                    payload_sha256=hashlib.sha256(outbox_payload).hexdigest(),
-                    status=OutboxStatus.PENDING,
-                    created_at_utc=ts,
-                )
-                await self._outbox.enqueue(tx, outbox_event)
 
         latency_ms = max(0, int((time.perf_counter() - started) * 1000.0))
         await self._telemetry.observe_histogram(
@@ -425,43 +394,268 @@ class AuditService:
         )
         return record
 
-    async def _run_semantic_scorer(
+    async def _persist_audit_atomic(
         self,
         *,
+        audit_id: str,
+        session: CallSessionIngress,
+        tenant: TenantContext,
+        compiled: CompiledPolicyBundle,
+        policy_ids: tuple[str, ...],
+        semantic_version: str | None,
+        decision: AggregatedDecision,
+        scrubbed_verdicts: list[MonitorVerdict],
+        input_sha: str,
+        partition_key: str,
+        evidence_ref: str,
+        ts: datetime,
+        reconciliation_status: ReconciliationStatus | None,
+    ) -> CallAuditRecord:
+        last_exc: Exception | None = None
+        for _ in range(_MAX_LEDGER_RETRIES):
+            try:
+                async with self._ledger.transaction() as tx:
+                    prev_hash = await self._ledger.get_partition_head(
+                        tenant_id=tenant.tenant_id,
+                        partition_key=partition_key,
+                    )
+                    _, existing_count = await self._ledger.query_audits(
+                        tenant=tenant,
+                        query=AuditQuery(vertical=session.vertical, limit=1, offset=0),
+                    )
+                    draft_record = CallAuditRecord(
+                        audit_id=audit_id,
+                        call_id=session.call_id,
+                        tenant_id=tenant.tenant_id,
+                        vertical=session.vertical,
+                        workflow_id=session.workflow_id,
+                        business_unit_id=session.business_unit_id,
+                        agent_metadata=session.agent_metadata,
+                        policy_bundle_sha256=compiled.canonical_sha256,
+                        policy_ids=policy_ids,
+                        rules_engine_version=compiled.rules_engine_version,
+                        semantic_model_version=semantic_version,
+                        lifecycle_status=decision.lifecycle_status,
+                        aggregate_outcome=decision.aggregate_outcome,
+                        verdicts=scrubbed_verdicts,
+                        input_sha256=input_sha,
+                        partition_key=partition_key,
+                        sequence_in_partition=existing_count + 1,
+                        prev_hash=prev_hash,
+                        record_version=1,
+                        previous_version_record_hash=None,
+                        record_hash="0" * 64,
+                        created_at_utc=ts,
+                        updated_at_utc=ts,
+                        finalized_at_utc=(
+                            ts if decision.lifecycle_status.value == "FINALIZED" else None
+                        ),
+                        reconciliation_status=reconciliation_status,
+                    )
+                    record_hash = _compute_record_hash(draft_record)
+                    record = draft_record.model_copy(update={"record_hash": record_hash})
+                    await self._ledger.append_audit(tx, record)
+                    if self._outbox is not None:
+                        outbox_payload = json.dumps(
+                            {
+                                "audit_id": audit_id,
+                                "call_id": session.call_id,
+                                "aggregate_outcome": record.aggregate_outcome.value,
+                                "evidence_reference": evidence_ref,
+                            },
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode("utf-8")
+                        outbox_event = OutboxEvent(
+                            event_id=make_ulid("evt"),
+                            tenant_id=tenant.tenant_id,
+                            aggregate_id=audit_id,
+                            event_type="CALL_AUDIT_RECORDED",
+                            payload_reference=evidence_ref,
+                            payload_sha256=hashlib.sha256(outbox_payload).hexdigest(),
+                            status=OutboxStatus.PENDING,
+                            created_at_utc=ts,
+                        )
+                        await self._outbox.enqueue(tx, outbox_event)
+                    return record
+            except Exception as exc:
+                msg = str(exc).lower()
+                if "unique" in msg or "constraint" in msg or "sequence_in_partition" in msg:
+                    last_exc = exc
+                    continue
+                raise
+        raise RuntimeError(f"Failed atomic audit persistence after retries: {last_exc}")
+
+    async def _evaluate_semantic_rules(
+        self,
+        *,
+        compiled: CompiledPolicyBundle,
         session: CallSessionIngress,
         tenant: TenantContext,
         timeout_ms: int,
-    ) -> tuple[SemanticScoreResult | None, str | None]:
-        if self._semantic_scorer is None:
-            return None, None
-        agent_turns = [t for t in session.turns if t.speaker == Speaker.AGENT and t.text]
-        if not agent_turns:
-            return None, None
-        combined_text = " ".join(t.text or "" for t in agent_turns)
-        last_turn = agent_turns[-1]
+    ) -> tuple[list[MonitorVerdict], str | None]:
+        semantic_pairs = [
+            (plan, plan.rule)
+            for plan in compiled.rule_plans
+            if isinstance(plan.rule, SemanticModelRule)
+        ]
+        if not semantic_pairs or self._semantic_scorer is None:
+            return [], None
+
+        ordered_turns = sorted(session.turns, key=lambda t: (t.occurred_at_utc, t.sequence_no))
         model_version, model_sha = await self._semantic_scorer.get_model_version()
-        req = SemanticScoreRequest(
-            tenant_id=tenant.tenant_id,
-            call_id=session.call_id,
-            workflow_id=session.workflow_id,
-            vertical=session.vertical,
-            text=combined_text,
-            speaker=Speaker.AGENT,
-            language=last_turn.language,
-            asr_confidence=last_turn.asr_confidence,
-            diarization_confidence=last_turn.diarization_confidence,
-        )
-        try:
-            res = await self._semantic_scorer.score(req, timeout_ms=timeout_ms)
-            return res, res.model_version
-        except Exception:
-            fail_closed = SemanticScoreResult(
-                model_version=model_version,
-                model_artifact_sha256=model_sha,
-                label_probabilities={},
-                conformal_set=(),
-                abstained=True,
-                attributions=({"reason": "semantic_scorer_error_fail_closed"},),
-                out_of_distribution=False,
-            )
-            return fail_closed, model_version
+        score_cache: dict[str, SemanticScoreResult] = {}
+        verdicts: list[MonitorVerdict] = []
+
+        for plan, rule in semantic_pairs:
+            target_speaker = Speaker(str(rule.parameters.speaker_scope).lower())
+            matching = [
+                (idx, t)
+                for idx, t in enumerate(ordered_turns)
+                if t.speaker == target_speaker and t.text
+            ]
+            if not matching:
+                verdicts.append(
+                    MonitorVerdict(
+                        monitor_id=plan.monitor_id,
+                        rule_id=rule.rule_id,
+                        monitor_type="SEMANTIC_MODEL",
+                        verdict=Verdict.SATISFIED,
+                        severity=rule.severity,
+                        is_mandatory=rule.mandatory_regulatory,
+                        policy_id=compiled.pack_id,
+                        policy_version=compiled.version,
+                        explanation=f"No turns matching speaker_scope={target_speaker.value}.",
+                        reason_code="SEMANTIC_NO_MATCHING_TURNS",
+                    )
+                )
+                continue
+
+            violated_spans: list[EvidenceSpan] = []
+            violated_details: list[tuple[str, float]] = []
+            inconclusive_spans: list[EvidenceSpan] = []
+            inconclusive_reasons: list[str] = []
+
+            for idx, turn in matching:
+                if turn.diarization_confidence is not None and Decimal(
+                    str(turn.diarization_confidence)
+                ) < Decimal(str(rule.parameters.min_diarization_confidence)):
+                    inconclusive_spans.append(_turn_evidence_span(turn))
+                    inconclusive_reasons.append("LOW_DIARIZATION_CONFIDENCE")
+                    continue
+
+                if turn.event_id not in score_cache:
+                    ctx_turns = tuple(
+                        t.text or ""
+                        for t in ordered_turns[max(0, idx - _MAX_SEMANTIC_CONTEXT_TURNS) : idx]
+                        if t.text
+                    )
+                    req = SemanticScoreRequest(
+                        tenant_id=tenant.tenant_id,
+                        call_id=session.call_id,
+                        workflow_id=session.workflow_id,
+                        vertical=session.vertical,
+                        text=turn.text or "",
+                        speaker=turn.speaker,
+                        language=turn.language,
+                        context_text=ctx_turns,
+                        asr_confidence=turn.asr_confidence,
+                        diarization_confidence=turn.diarization_confidence,
+                    )
+                    try:
+                        score_cache[turn.event_id] = await self._semantic_scorer.score(
+                            req, timeout_ms=timeout_ms
+                        )
+                    except Exception:
+                        score_cache[turn.event_id] = SemanticScoreResult(
+                            model_version=model_version,
+                            model_artifact_sha256=model_sha,
+                            label_probabilities={},
+                            conformal_set=(),
+                            abstained=True,
+                            attributions=({"reason": "semantic_scorer_error_fail_closed"},),
+                            out_of_distribution=False,
+                        )
+
+                res = score_cache[turn.event_id]
+                if (
+                    res.abstained
+                    or (rule.parameters.abstain_on_ood and res.out_of_distribution)
+                    or len(res.conformal_set) != 1
+                    or not res.label_probabilities
+                ):
+                    inconclusive_spans.append(_turn_evidence_span(turn))
+                    inconclusive_reasons.append("SEMANTIC_ABSTAINED_OR_OOD")
+                    continue
+
+                predicted_label = max(
+                    res.label_probabilities,
+                    key=lambda k: float(res.label_probabilities[k]),
+                )
+                pred_prob = float(res.label_probabilities[predicted_label])
+                if predicted_label in rule.parameters.target_labels:
+                    violated_spans.append(_turn_evidence_span(turn))
+                    violated_details.append((predicted_label, pred_prob))
+
+            if violated_spans:
+                top_label, top_prob = max(violated_details, key=lambda item: item[1])
+                verdicts.append(
+                    MonitorVerdict(
+                        monitor_id=plan.monitor_id,
+                        rule_id=rule.rule_id,
+                        monitor_type="SEMANTIC_MODEL",
+                        verdict=Verdict.VIOLATED,
+                        severity=rule.severity,
+                        is_mandatory=rule.mandatory_regulatory,
+                        policy_id=compiled.pack_id,
+                        policy_version=compiled.version,
+                        evidence_spans=violated_spans,
+                        confidence=Probability(top_prob),
+                        explanation=(
+                            f"Semantic rule {rule.rule_id} violated by predicted_label="
+                            f"{top_label} (prob={top_prob:.4f})."
+                        ),
+                        reason_code=f"SEMANTIC_{top_label.upper()}",
+                    )
+                )
+            elif inconclusive_spans:
+                reason = (
+                    "LOW_DIARIZATION_CONFIDENCE"
+                    if "LOW_DIARIZATION_CONFIDENCE" in inconclusive_reasons
+                    else "SEMANTIC_ABSTAINED_OR_OOD"
+                )
+                verdicts.append(
+                    MonitorVerdict(
+                        monitor_id=plan.monitor_id,
+                        rule_id=rule.rule_id,
+                        monitor_type="SEMANTIC_MODEL",
+                        verdict=Verdict.INCONCLUSIVE,
+                        severity=rule.severity,
+                        is_mandatory=rule.mandatory_regulatory,
+                        policy_id=compiled.pack_id,
+                        policy_version=compiled.version,
+                        evidence_spans=inconclusive_spans,
+                        abstained=True,
+                        explanation=f"Semantic rule {rule.rule_id} abstained ({reason}).",
+                        reason_code=reason,
+                    )
+                )
+            else:
+                verdicts.append(
+                    MonitorVerdict(
+                        monitor_id=plan.monitor_id,
+                        rule_id=rule.rule_id,
+                        monitor_type="SEMANTIC_MODEL",
+                        verdict=Verdict.SATISFIED,
+                        severity=rule.severity,
+                        is_mandatory=rule.mandatory_regulatory,
+                        policy_id=compiled.pack_id,
+                        policy_version=compiled.version,
+                        explanation=(
+                            f"Semantic rule {rule.rule_id} satisfied across matching turns."
+                        ),
+                        reason_code="SEMANTIC_SATISFIED",
+                    )
+                )
+
+        return verdicts, model_version

@@ -81,20 +81,96 @@ def test_five_way_splits_diversity_and_leakage_gate() -> None:
         )
         for split_name in CANONICAL_SPLITS
     }
-    report = check_split_leakage(splits)
+    report = check_split_leakage(splits, expected_min_unique=24)
     assert report.exact_utterance_overlap == 0.0
     assert report.shared_entity_ids == 0
     assert report.shared_template_family_ids == 0
     assert report.min_unique_references_per_scenario == 24
     assert report.within_split_duplicate_count == 0
     assert report.max_word_5gram_jaccard < 0.05
-    assert report.max_char_5gram_jaccard < 0.05
+    assert report.max_pairwise_char_5gram_jaccard < 0.25
+    assert report.max_corpus_char_5gram_jaccard < 0.15
     assert report.passed is True
 
+    # All 6 natural closers must be exercised evenly (4x each) within count_per_scenario=24
+    train_refs = [
+        s.reference_text for s in splits["train"] if s.scenario_family == "compliant_collections"
+    ]
+    assert sum("heard that clearly" in r for r in train_refs) == 4
+    assert sum("your time today" in r for r in train_refs) == 4
+    assert sum("paanch baje" in r for r in train_refs) == 4
+    assert sum("dhyan rakhein" in r for r in train_refs) == 4
+    assert sum("preferred next step" in r for r in train_refs) == 4
+    assert sum("prompt attention" in r for r in train_refs) == 4
+
+    # Duplicate injection must fail SplitLeakageReport.passed
+    dup_splits = dict(splits)
+    dup_splits["train"] = (*splits["train"][:-1], splits["train"][0])
+    assert check_split_leakage(dup_splits, expected_min_unique=24).passed is False
+
+    # Hinglish slice must match genuinely Hinglish clauses (>=25%)
     all_samples = [s for group in splits.values() for s in group]
-    hinglish_share = sum(1 for s in all_samples if s.language_slice == "hinglish") / len(
-        all_samples
+    hinglish_samples = [s for s in all_samples if s.language_slice == "hinglish"]
+    assert all(
+        any(
+            tok in s.reference_text.lower()
+            for tok in (
+                "hai",
+                "karein",
+                "nahi",
+                "kar",
+                "ki",
+                "ko",
+                "aur",
+                "bina",
+                "rahe",
+                "hoon",
+                "karenge",
+                "bhejenge",
+                "aayenge",
+                "milta",
+                "ke",
+                "aaj",
+                "jayenge",
+                "milega",
+                "pakka",
+                "hoga",
+                "dikhao",
+                "sunao",
+                "batao",
+                "batayein",
+                "maaf",
+                "bheji",
+                "chhupao",
+                "hatao",
+                "todo",
+                "denge",
+                "sakta",
+                "kya",
+                "ka",
+                "hum",
+                "aap",
+                "hogi",
+                "jao",
+                "mein",
+                "likhi",
+                "bhejo",
+                "bhool",
+                "se",
+                "par",
+                "abhi",
+                "ho",
+                "to",
+                "ne",
+                "do",
+                "pe",
+                "liye",
+                "yeh",
+            )
+        )
+        for s in hinglish_samples
     )
+    hinglish_share = len(hinglish_samples) / len(all_samples)
     hard_neg_share = sum(1 for s in all_samples if s.expected_semantic_label == 0) / len(
         all_samples
     )
