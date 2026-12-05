@@ -1,0 +1,452 @@
+"""Module 35: Offline Platt-calibrated split-conformal semantic scorer."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import math
+import pickle
+import re
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import sklearn  # type: ignore[import-untyped]
+from pydantic import Field, ValidationError
+from scipy.optimize import minimize_scalar  # type: ignore[import-untyped]
+from sklearn.feature_extraction.text import TfidfVectorizer  # type: ignore[import-untyped]
+from sklearn.linear_model import LogisticRegression  # type: ignore[import-untyped]
+from sklearn.pipeline import FeatureUnion  # type: ignore[import-untyped]
+
+from src.adapters.outbound.synthetic_generator import SyntheticSample
+from src.domain.entities import (
+    DomainError,
+    DomainModel,
+    Probability,
+    SemanticScoreRequest,
+    SemanticScoreResult,
+    SHA256Hex,
+)
+from src.domain.normalizer import normalize_text
+
+_DIGIT_MASK_RE = re.compile(r"\d{4,}")
+_DEFAULT_CONFIDENCE_FLOOR = 0.45
+_MAX_ATTRIBUTIONS = 5
+
+
+class ModelIntegrityError(DomainError):
+    """Raised when a bundled model manifest or artifact fails integrity checks."""
+
+    code = "LEDGER_INTEGRITY_ERROR"
+
+
+class ModelManifest(DomainModel):
+    """Signed/hashed metadata describing a serialized offline semantic model."""
+
+    model_version: str = Field(min_length=1)
+    artifact_filename: str = Field(default="model.pkl", min_length=1)
+    artifact_sha256: SHA256Hex
+    labels: tuple[str, ...] = Field(min_length=2)
+    sklearn_version: str = Field(min_length=1)
+    numpy_version: str = Field(min_length=1)
+    seed: int
+    conformal_alpha: float = Field(gt=0.0, lt=1.0)
+    conformal_q_hat: float = Field(ge=0.0, le=1.0)
+    ece: float = Field(ge=0.0, le=1.0)
+    brier_score: float = Field(ge=0.0)
+    train_count: int = Field(ge=1)
+    calibration_count: int = Field(ge=1)
+
+
+@dataclass(frozen=True, slots=True)
+class _ModelBundle:
+    """Internal serializable bundle for TF-IDF + linear classifier + temperature calibrator."""
+
+    vectorizer: FeatureUnion
+    base_classifier: LogisticRegression
+    temperature: float
+    labels: tuple[str, ...]
+
+
+def _softmax_with_temperature(
+    logits: np.ndarray[Any, np.dtype[np.float64]],
+    temperature: float,
+) -> np.ndarray[Any, np.dtype[np.float64]]:
+    scaled = logits / max(temperature, 1e-3)
+    shifted = scaled - np.max(scaled, axis=1, keepdims=True)
+    exp_vals = np.exp(shifted)
+    return np.asarray(exp_vals / np.sum(exp_vals, axis=1, keepdims=True), dtype=np.float64)
+
+
+def _fit_temperature(
+    logits: np.ndarray[Any, np.dtype[np.float64]],
+    y_true: np.ndarray[Any, np.dtype[np.int64]],
+) -> float:
+    def _nll(temp: float) -> float:
+        probs = _softmax_with_temperature(logits, temp)
+        chosen = np.clip(probs[np.arange(len(y_true)), y_true], 1e-12, 1.0)
+        return float(-np.mean(np.log(chosen)))
+
+    res = minimize_scalar(_nll, bounds=(0.1, 10.0), method="bounded")
+    return float(res.x)
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify_bundled_model_manifest(manifest_path: Path) -> ModelManifest:
+    """Verify that a model manifest and its binary artifact exist and match SHA-256."""
+    try:
+        raw_manifest = manifest_path.read_text(encoding="utf-8")
+        manifest_data = json.loads(raw_manifest)
+        manifest = ModelManifest.model_validate(manifest_data)
+    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+        raise ModelIntegrityError(f"Invalid model manifest at {manifest_path}: {exc}") from exc
+
+    resolved_dir = manifest_path.resolve().parent
+    artifact_path = (resolved_dir / manifest.artifact_filename).resolve()
+    if artifact_path.parent != resolved_dir:
+        raise ModelIntegrityError(
+            f"Model artifact path escapes manifest directory: {manifest.artifact_filename}"
+        )
+
+    try:
+        artifact_bytes = artifact_path.read_bytes()
+    except OSError as exc:
+        raise ModelIntegrityError(f"Missing model artifact at {artifact_path}: {exc}") from exc
+
+    actual_sha = _sha256_bytes(artifact_bytes)
+    if not hmac.compare_digest(actual_sha, manifest.artifact_sha256):
+        raise ModelIntegrityError(
+            f"Model artifact SHA-256 mismatch for {artifact_path.name}: "
+            f"expected {manifest.artifact_sha256}, got {actual_sha}"
+        )
+    return manifest
+
+
+def compute_ece(
+    probabilities: np.ndarray[Any, np.dtype[np.float64]],
+    y_true: np.ndarray[Any, np.dtype[np.int64]],
+    *,
+    n_bins: int = 10,
+) -> float:
+    """Compute Expected Calibration Error (ECE) over equal-width confidence bins."""
+    if len(y_true) == 0:
+        return 0.0
+    confidences = np.max(probabilities, axis=1)
+    predictions = np.argmax(probabilities, axis=1)
+    accuracies = (predictions == y_true).astype(np.float64)
+    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+
+    ece = 0.0
+    n_samples = float(len(y_true))
+    for idx in range(n_bins):
+        low = bin_edges[idx]
+        high = bin_edges[idx + 1]
+        if idx == 0:
+            mask = (confidences >= low) & (confidences <= high)
+        else:
+            mask = (confidences > low) & (confidences <= high)
+        count = int(np.sum(mask))
+        if count > 0:
+            avg_conf = float(np.mean(confidences[mask]))
+            avg_acc = float(np.mean(accuracies[mask]))
+            ece += (count / n_samples) * abs(avg_acc - avg_conf)
+    return min(1.0, max(0.0, float(ece)))
+
+
+def compute_multiclass_brier(
+    probabilities: np.ndarray[Any, np.dtype[np.float64]],
+    y_true: np.ndarray[Any, np.dtype[np.int64]],
+    *,
+    n_classes: int,
+) -> float:
+    """Compute multiclass Brier score (mean squared error of probability vectors)."""
+    if len(y_true) == 0:
+        return 0.0
+    one_hot = np.zeros((len(y_true), n_classes), dtype=np.float64)
+    one_hot[np.arange(len(y_true)), y_true] = 1.0
+    return float(np.mean(np.sum((probabilities - one_hot) ** 2, axis=1)))
+
+
+def _prepare_text(request: SemanticScoreRequest) -> str:
+    parts = [request.text, *request.context_text]
+    joined = " ".join(part for part in parts if part.strip())
+    return str(normalize_text(joined).normalized).lower()
+
+
+def _logits_matrix(
+    classifier: LogisticRegression,
+    features: Any,
+) -> np.ndarray[Any, np.dtype[np.float64]]:
+    raw = np.asarray(classifier.decision_function(features), dtype=np.float64)
+    if raw.ndim == 1:
+        return np.column_stack([-raw, raw])
+    return raw
+
+
+def _build_vectorizer() -> FeatureUnion:
+    return FeatureUnion(
+        transformer_list=[
+            (
+                "char",
+                TfidfVectorizer(
+                    analyzer="char_wb",
+                    ngram_range=(3, 5),
+                    sublinear_tf=True,
+                    min_df=1,
+                ),
+            ),
+            (
+                "word",
+                TfidfVectorizer(
+                    analyzer="word",
+                    ngram_range=(1, 2),
+                    sublinear_tf=True,
+                    min_df=1,
+                ),
+            ),
+        ]
+    )
+
+
+class OfflineSemanticScorer:
+    """Offline CPU-only semantic scorer implementing the SemanticScorer protocol."""
+
+    def __init__(
+        self,
+        *,
+        bundle: _ModelBundle,
+        manifest: ModelManifest,
+        artifact_bytes: bytes,
+    ) -> None:
+        self._bundle = bundle
+        self._manifest = manifest
+        self._artifact_bytes = artifact_bytes
+        self._feature_names = np.asarray(bundle.vectorizer.get_feature_names_out(), dtype=object)
+        self._word_vectorizer = dict(bundle.vectorizer.transformer_list)["word"]
+
+    @property
+    def manifest(self) -> ModelManifest:
+        return self._manifest
+
+    @classmethod
+    def train_and_calibrate(
+        cls,
+        train_samples: Sequence[SyntheticSample],
+        calibration_samples: Sequence[SyntheticSample],
+        *,
+        model_version: str = "yvap-semantic-v1",
+        seed: int = 20261205,
+        conformal_alpha: float = 0.10,
+    ) -> OfflineSemanticScorer:
+        """Train TF-IDF + LogisticRegression, fit Platt calibration, and compute conformal q_hat."""
+        if not train_samples or not calibration_samples:
+            raise ValueError("Both train_samples and calibration_samples must be non-empty.")
+
+        labels = tuple(sorted({s.expected_semantic_category for s in train_samples}))
+        if len(labels) < 2:
+            raise ValueError("At least 2 distinct semantic labels are required for training.")
+        label_to_idx = {label: idx for idx, label in enumerate(labels)}
+
+        x_train_texts = [
+            str(
+                normalize_text(" ".join(t.text or "" for t in s.call_session.turns)).normalized
+            ).lower()
+            for s in train_samples
+        ]
+        y_train = np.array(
+            [label_to_idx[s.expected_semantic_category] for s in train_samples],
+            dtype=np.int64,
+        )
+
+        x_cal_texts = [
+            str(
+                normalize_text(" ".join(t.text or "" for t in s.call_session.turns)).normalized
+            ).lower()
+            for s in calibration_samples
+        ]
+        y_cal = np.array(
+            [label_to_idx[s.expected_semantic_category] for s in calibration_samples],
+            dtype=np.int64,
+        )
+
+        vectorizer = _build_vectorizer()
+        x_train_vec = vectorizer.fit_transform(x_train_texts)
+        x_cal_vec = vectorizer.transform(x_cal_texts)
+
+        base_clf = LogisticRegression(
+            C=5.0,
+            class_weight="balanced",
+            max_iter=1000,
+            random_state=seed,
+        )
+        base_clf.fit(x_train_vec, y_train)
+
+        cal_logits = _logits_matrix(base_clf, x_cal_vec)
+        temperature = _fit_temperature(cal_logits, y_cal)
+
+        cal_probs = _softmax_with_temperature(cal_logits, temperature)
+        nonconformity = 1.0 - cal_probs[np.arange(len(y_cal)), y_cal]
+        n_cal = len(nonconformity)
+        q_level = min(1.0, math.ceil((n_cal + 1) * (1.0 - conformal_alpha)) / n_cal)
+        q_hat = float(np.quantile(nonconformity, q_level, method="higher"))
+        q_hat = min(1.0, max(0.0, q_hat))
+
+        ece = compute_ece(cal_probs, y_cal)
+        brier = compute_multiclass_brier(cal_probs, y_cal, n_classes=len(labels))
+
+        bundle = _ModelBundle(
+            vectorizer=vectorizer,
+            base_classifier=base_clf,
+            temperature=temperature,
+            labels=labels,
+        )
+        artifact_bytes = pickle.dumps(bundle, protocol=pickle.HIGHEST_PROTOCOL)
+        artifact_sha = _sha256_bytes(artifact_bytes)
+
+        manifest = ModelManifest(
+            model_version=model_version,
+            artifact_filename="model.pkl",
+            artifact_sha256=artifact_sha,
+            labels=labels,
+            sklearn_version=sklearn.__version__,
+            numpy_version=np.__version__,
+            seed=seed,
+            conformal_alpha=conformal_alpha,
+            conformal_q_hat=q_hat,
+            ece=ece,
+            brier_score=brier,
+            train_count=len(train_samples),
+            calibration_count=len(calibration_samples),
+        )
+        return cls(bundle=bundle, manifest=manifest, artifact_bytes=artifact_bytes)
+
+    def save(self, artifact_dir: Path) -> Path:
+        """Persist binary model bundle and SHA-256 manifest.json to artifact_dir."""
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        artifact_path = artifact_dir / self._manifest.artifact_filename
+        manifest_path = artifact_dir / "manifest.json"
+        artifact_path.write_bytes(self._artifact_bytes)
+        manifest_path.write_text(
+            self._manifest.model_dump_json(indent=2),
+            encoding="utf-8",
+        )
+        return manifest_path
+
+    @classmethod
+    def load_from_manifest(cls, manifest_path: Path) -> OfflineSemanticScorer:
+        """Verify SHA-256 manifest before deserializing the bundled pickle artifact."""
+        manifest = verify_bundled_model_manifest(manifest_path)
+        artifact_path = manifest_path.resolve().parent / manifest.artifact_filename
+        artifact_bytes = artifact_path.read_bytes()
+        try:
+            bundle = pickle.loads(artifact_bytes)  # noqa: S301 — SHA-256 verified above
+        except Exception as exc:
+            raise ModelIntegrityError(f"Failed to deserialize verified model: {exc}") from exc
+        if not isinstance(bundle, _ModelBundle):
+            raise ModelIntegrityError("Deserialized artifact is not a valid _ModelBundle.")
+        return cls(bundle=bundle, manifest=manifest, artifact_bytes=artifact_bytes)
+
+    async def get_model_version(self) -> tuple[str, str]:
+        """Return (model_version, model_artifact_sha256) per SemanticScorer protocol."""
+        return (self._manifest.model_version, self._manifest.artifact_sha256)
+
+    def _fail_closed_result(self, *, reason: str, ood: bool = False) -> SemanticScoreResult:
+        uniform = Probability(1.0 / len(self._manifest.labels))
+        probs = {label: uniform for label in self._manifest.labels}
+        return SemanticScoreResult(
+            model_version=self._manifest.model_version,
+            model_artifact_sha256=self._manifest.artifact_sha256,
+            label_probabilities=probs,
+            conformal_set=(),
+            abstained=True,
+            attributions=({"reason": reason},),
+            out_of_distribution=ood,
+        )
+
+    def _extract_attributions(
+        self,
+        features: Any,
+        predicted_class_idx: int,
+    ) -> tuple[dict[str, Any], ...]:
+        row = features.tocoo()
+        if row.nnz == 0:
+            return ()
+        coefs = self._bundle.base_classifier.coef_
+        class_coefs = coefs[0] if coefs.shape[0] == 1 else coefs[predicted_class_idx]
+        scored: list[tuple[float, str]] = []
+        for col_idx, val in zip(row.col, row.data, strict=True):
+            contrib = float(val) * float(class_coefs[int(col_idx)])
+            raw_name = str(self._feature_names[int(col_idx)])
+            safe_name = _DIGIT_MASK_RE.sub("<NUM>", raw_name)
+            scored.append((contrib, safe_name))
+        scored.sort(key=lambda item: abs(item[0]), reverse=True)
+        return tuple(
+            {"feature": name, "weight": round(weight, 6)}
+            for weight, name in scored[:_MAX_ATTRIBUTIONS]
+        )
+
+    async def score(
+        self,
+        request: SemanticScoreRequest,
+        *,
+        timeout_ms: int,
+    ) -> SemanticScoreResult:
+        """Score a turn synchronously on CPU with split-conformal abstention and fail-closed."""
+        if timeout_ms <= 0:
+            return self._fail_closed_result(reason="timeout_budget_exhausted")
+
+        started = time.perf_counter()
+        normalized_text = _prepare_text(request)
+        if len(normalized_text.strip()) < 3:
+            return self._fail_closed_result(reason="empty_or_short_input", ood=True)
+
+        features = self._bundle.vectorizer.transform([normalized_text])
+        word_features = self._word_vectorizer.transform([normalized_text])
+        if features.nnz == 0 or word_features.nnz == 0:
+            return self._fail_closed_result(reason="zero_vocabulary_overlap", ood=True)
+
+        logits = _logits_matrix(self._bundle.base_classifier, features)
+        probs_arr = _softmax_with_temperature(logits, self._bundle.temperature)[0]
+
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        if elapsed_ms > float(timeout_ms):
+            return self._fail_closed_result(reason="inference_timeout_exceeded")
+
+        q_hat = self._manifest.conformal_q_hat
+        conformal_set = tuple(
+            idx for idx, prob in enumerate(probs_arr) if (1.0 - float(prob)) <= q_hat
+        )
+
+        low_asr = (
+            request.asr_confidence is not None
+            and float(request.asr_confidence) < _DEFAULT_CONFIDENCE_FLOOR
+        )
+        low_diar = (
+            request.diarization_confidence is not None
+            and float(request.diarization_confidence) < _DEFAULT_CONFIDENCE_FLOOR
+        )
+        abstained = len(conformal_set) != 1 or low_asr or low_diar
+
+        top_idx = int(np.argmax(probs_arr))
+        label_probs = {
+            label: Probability(float(probs_arr[idx]))
+            for idx, label in enumerate(self._bundle.labels)
+        }
+        attributions = self._extract_attributions(features, top_idx)
+
+        return SemanticScoreResult(
+            model_version=self._manifest.model_version,
+            model_artifact_sha256=self._manifest.artifact_sha256,
+            label_probabilities=label_probs,
+            conformal_set=conformal_set,
+            abstained=abstained,
+            attributions=attributions,
+            out_of_distribution=False,
+        )
