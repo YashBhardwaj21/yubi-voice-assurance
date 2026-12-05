@@ -218,24 +218,22 @@ def _prepare_text(
         for part in list(context_text)[-_MAX_CONTEXT_TURNS:]
         if part.strip()
     ]
-    joined = " ".join([*clean_ctx, clean_target]).strip()
+    joined = " ".join([f"speaker={speaker.value}", *clean_ctx, clean_target]).strip()
     return joined.lower()
 
 
 def _extract_training_turn_and_context(
     sample: SyntheticSample,
 ) -> tuple[str, tuple[str, ...], Speaker]:
-    """Extract target agent turn and bounded preceding turns (never future turns)."""
+    """Extract target turn matching sample.target_speaker and bounded preceding turns."""
     turns = sorted(sample.call_session.turns, key=lambda t: t.sequence_no)
     if not turns:
-        return ("", (), Speaker.AGENT)
-    agent_indices = [idx for idx, t in enumerate(turns) if t.speaker == Speaker.AGENT]
-    target_idx = agent_indices[-1] if agent_indices else len(turns) - 1
+        return ("", (), sample.target_speaker)
+    matching_indices = [idx for idx, t in enumerate(turns) if t.speaker == sample.target_speaker]
+    target_idx = matching_indices[-1] if matching_indices else len(turns) - 1
     target_turn = turns[target_idx]
     preceding = tuple(
-        t.text or ""
-        for t in turns[max(0, target_idx - _MAX_CONTEXT_TURNS) : target_idx]
-        if t.text
+        t.text or "" for t in turns[max(0, target_idx - _MAX_CONTEXT_TURNS) : target_idx] if t.text
     )
     return (target_turn.text or "", preceding, target_turn.speaker)
 
@@ -525,12 +523,14 @@ class OfflineSemanticScorer:
             request.context_text,
             speaker=request.speaker,
         )
-        if len(normalized_text.strip()) < 3:
+        content_only = _redact_and_normalize(request.text, speaker=request.speaker).lower()
+        if len(content_only.strip()) < 3:
             return self._fail_closed_result(reason="empty_or_short_input", ood=True)
 
         features = self._bundle.vectorizer.transform([normalized_text])
-        word_features = self._word_vectorizer.transform([normalized_text])
-        if features.nnz == 0 or (word_features.nnz == 0 and features.nnz < 6):
+        content_features = self._bundle.vectorizer.transform([content_only])
+        word_features = self._word_vectorizer.transform([content_only])
+        if content_features.nnz == 0 or (word_features.nnz == 0 and content_features.nnz < 6):
             return self._fail_closed_result(reason="zero_vocabulary_overlap", ood=True)
 
         logits = _logits_matrix(self._bundle.base_classifier, features)
