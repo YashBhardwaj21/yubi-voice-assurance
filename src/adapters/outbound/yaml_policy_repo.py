@@ -100,6 +100,7 @@ class YamlPolicyRepository:
         *,
         allow_draft_for_local_eval: bool = False,
     ) -> CompiledPolicyBundle:
+        """Authoritative multi-layer policy resolution (global -> base -> workflow -> override)."""
         composition = resolve_policies(
             self._packs,
             key,
@@ -114,6 +115,11 @@ class YamlPolicyRepository:
         pack_id: str,
         version: str | None = None,
     ) -> PolicyBundle:
+        """Return a single raw pack artifact for registry inspection or replay only.
+
+        Do not use this method for runtime policy evaluation; use ``resolve_and_compile``
+        so global, base, workflow, and tenant_override layers are composed deterministically.
+        """
         matches = [
             p
             for p in self._packs

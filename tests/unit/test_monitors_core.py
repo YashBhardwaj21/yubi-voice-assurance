@@ -435,7 +435,7 @@ def test_security_privacy_monitor_otp_request_split_pii_and_prompt_injection() -
     assert v3.reason_code == "CALLER_PROMPT_INJECTION_ATTEMPT"
 
 
-def test_acoustic_quality_monitor_returns_inconclusive_on_degraded_audio() -> None:
+def test_acoustic_quality_monitor_six_scenarios() -> None:
     t0 = datetime(2026, 12, 4, 10, 0, tzinfo=IST)
     rule = AcousticQualityRule(
         rule_id="ACOUSTIC_CHECK",
@@ -452,20 +452,133 @@ def test_acoustic_quality_monitor_returns_inconclusive_on_degraded_audio() -> No
             min_asr_confidence=Decimal("0.70"),
             min_diarization_confidence=Decimal("0.70"),
             max_overlap_ms=1000,
+            min_audio_snr_db=Decimal("5.0"),
+            invalidate_disclosure_on_barge_in=True,
         ),
     )
-    mon = AcousticQualityMonitor(rule, monitor_id="m_ac", policy_id="p1", policy_version="1.0.0")
-    mon.initialize({})
-    mon.on_event(
+
+    # 1. Missing telephony/acoustic metadata -> NOT_ACOUSTICALLY_VERIFIED (not degraded audio)
+    mon_absent = AcousticQualityMonitor(
+        rule, monitor_id="m_ac", policy_id="p1", policy_version="1.0.0"
+    )
+    mon_absent.initialize({})
+    mon_absent.on_event(
         MonitorEvent(
             event_type="TURN",
             turn_index=0,
             speaker=Speaker.AGENT,
             occurred_at_utc=t0,
-            payload={"asr_confidence": 0.45, "diarization_confidence": 0.85, "overlap_ms": 1500},
+            payload={"text": "Transcript-only turn without telephony signals."},
         )
     )
-    assert mon.finalize().verdict == Verdict.INCONCLUSIVE
+    v_absent = mon_absent.finalize()
+    assert v_absent.verdict == Verdict.INCONCLUSIVE
+    assert v_absent.reason_code == "NOT_ACOUSTICALLY_VERIFIED"
+
+    # 2. Measured asr_confidence below threshold -> ACOUSTIC_QUALITY_DEGRADED
+    mon_low_asr = AcousticQualityMonitor(
+        rule, monitor_id="m_ac", policy_id="p1", policy_version="1.0.0"
+    )
+    mon_low_asr.initialize({})
+    mon_low_asr.on_event(
+        MonitorEvent(
+            event_type="TURN",
+            turn_index=0,
+            speaker=Speaker.AGENT,
+            occurred_at_utc=t0,
+            payload={"asr_confidence": 0.45, "diarization_confidence": 0.90},
+        )
+    )
+    v_low_asr = mon_low_asr.finalize()
+    assert v_low_asr.verdict == Verdict.INCONCLUSIVE
+    assert v_low_asr.reason_code == "ACOUSTIC_QUALITY_DEGRADED"
+    assert "low_asr_confidence" in v_low_asr.evidence_spans[0].redacted_excerpt
+
+    # 3. Measured confidence above thresholds -> SATISFIED
+    mon_ok = AcousticQualityMonitor(
+        rule, monitor_id="m_ac", policy_id="p1", policy_version="1.0.0"
+    )
+    mon_ok.initialize({})
+    mon_ok.on_event(
+        MonitorEvent(
+            event_type="TURN",
+            turn_index=0,
+            speaker=Speaker.AGENT,
+            occurred_at_utc=t0,
+            payload={
+                "asr_confidence": 0.95,
+                "diarization_confidence": 0.92,
+                "overlap_ms": 100,
+                "audio_snr_db": 22.0,
+                "barge_in": False,
+            },
+        )
+    )
+    v_ok = mon_ok.finalize()
+    assert v_ok.verdict == Verdict.SATISFIED
+    assert v_ok.reason_code == "ACOUSTIC_QUALITY_SATISFIED"
+
+    # 4. Barge-in overlapping a mandatory disclosure turn
+    mon_barge = AcousticQualityMonitor(
+        rule, monitor_id="m_ac", policy_id="p1", policy_version="1.0.0"
+    )
+    mon_barge.initialize({})
+    mon_barge.on_event(
+        MonitorEvent(
+            event_type="TURN",
+            turn_index=0,
+            speaker=Speaker.AGENT,
+            occurred_at_utc=t0,
+            payload={
+                "asr_confidence": 0.90,
+                "diarization_confidence": 0.90,
+                "barge_in": True,
+                "overlap_ms": 1500,
+            },
+        )
+    )
+    v_barge = mon_barge.finalize()
+    assert v_barge.verdict == Verdict.INCONCLUSIVE
+    assert v_barge.reason_code == "ACOUSTIC_QUALITY_DEGRADED"
+    assert "barge_in_interruption" in v_barge.evidence_spans[0].redacted_excerpt
+
+    # 5. Poor audio_snr_db with high asr_confidence
+    mon_snr = AcousticQualityMonitor(
+        rule, monitor_id="m_ac", policy_id="p1", policy_version="1.0.0"
+    )
+    mon_snr.initialize({})
+    mon_snr.on_event(
+        MonitorEvent(
+            event_type="TURN",
+            turn_index=0,
+            speaker=Speaker.AGENT,
+            occurred_at_utc=t0,
+            payload={"asr_confidence": 0.92, "diarization_confidence": 0.90, "audio_snr_db": 2.5},
+        )
+    )
+    v_snr = mon_snr.finalize()
+    assert v_snr.verdict == Verdict.INCONCLUSIVE
+    assert v_snr.reason_code == "ACOUSTIC_QUALITY_DEGRADED"
+    assert "low_audio_snr_db" in v_snr.evidence_spans[0].redacted_excerpt
+
+    # 6. Low diarization_confidence affecting speaker attribution
+    mon_diar = AcousticQualityMonitor(
+        rule, monitor_id="m_ac", policy_id="p1", policy_version="1.0.0"
+    )
+    mon_diar.initialize({})
+    mon_diar.on_event(
+        MonitorEvent(
+            event_type="TURN",
+            turn_index=0,
+            speaker=Speaker.CUSTOMER,
+            occurred_at_utc=t0,
+            payload={"asr_confidence": 0.92, "diarization_confidence": 0.40},
+        )
+    )
+    v_diar = mon_diar.finalize()
+    assert v_diar.verdict == Verdict.INCONCLUSIVE
+    assert v_diar.reason_code == "ACOUSTIC_QUALITY_DEGRADED"
+    assert "low_diarization_confidence" in v_diar.evidence_spans[0].redacted_excerpt
 
 
 def test_monitors_import_firewall() -> None:

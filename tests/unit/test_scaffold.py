@@ -45,7 +45,9 @@ def test_dockerfile_security_and_pinning() -> None:
     assert "USER 10001:10001" in content
     assert "--gid 10001" in content and "--uid 10001" in content
     assert "/app/artifacts" in content and "/app/runtime_state" in content
-    assert "chmod -R a-w /app/src /app/.venv" in content
+    assert "--chown=0:0 /app/.venv /app/.venv" in content
+    assert "--chown=0:0 /app/src /app/src" in content
+    assert "install -d -o 10001 -g 10001 -m 0770 /app/artifacts /app/runtime_state" in content
 
 
 def test_env_example_has_placeholders_only() -> None:

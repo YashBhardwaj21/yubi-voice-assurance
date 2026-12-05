@@ -33,8 +33,7 @@ COPY --from=builder --chown=0:0 /app/src /app/src
 
 RUN groupadd --gid 10001 yvap \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin yvap \
-    && install -d -o 10001 -g 10001 -m 0770 /app/artifacts /app/runtime_state \
-    && chmod -R a-w /app/src /app/.venv
+    && install -d -o 10001 -g 10001 -m 0770 /app/artifacts /app/runtime_state
 
 USER 10001:10001
 
