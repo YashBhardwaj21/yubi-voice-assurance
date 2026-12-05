@@ -22,11 +22,7 @@ def test_required_root_files_and_directories_exist() -> None:
     for rel in required_files:
         assert (ROOT / rel).is_file(), f"Missing required root file: {rel}"
 
-    assert (ROOT / "AGENTS.md").is_file() or (ROOT / "docs" / "AGENTS.md").is_file(), (
-        "Missing AGENTS.md (at root or docs/AGENTS.md)"
-    )
-
-    required_dirs = ["docs", "policies", "data", "src", "tests", "artifacts"]
+    required_dirs = ["policies", "data", "src", "tests", "artifacts"]
     for rel in required_dirs:
         assert (ROOT / rel).is_dir(), f"Missing required directory: {rel}"
 

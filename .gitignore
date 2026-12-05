@@ -29,6 +29,11 @@ runtime_state/
 *.sqlite
 *.sqlite-*
 
+# Documentation / local agent specs (keep AI_ASSISTANCE_AUDIT.md tracked)
+docs/
+AGENTS.md
+!AI_ASSISTANCE_AUDIT.md
+
 # Generated operational artifacts (keep directory marker only)
 artifacts/*
 !artifacts/.gitkeep
@@ -39,5 +44,3 @@ data/private/
 data/evidence/
 models/checkpoints/
 models/tmp/
-
-docs/
