@@ -1,0 +1,156 @@
+policy_pack:
+  schema_version: "1.0"
+  pack_id: "platform_safety"
+  version: "1.0.0"
+  status: "ACTIVE"
+  layer: "global"
+  precedence_rank: 100
+
+  applicability:
+    jurisdiction: "GLOBAL"
+    entity_types:
+      - "commercial_bank"
+      - "nbfc"
+      - "sebi_registered_entity"
+    regulatory_capacities:
+      - "bank_lender"
+      - "nbfc_lender"
+      - "sebi_ia"
+      - "sebi_stockbroker"
+      - "data_fiduciary"
+    vertical: null
+    workflow_ids: []
+    product_types: []
+    tenant_ids: []
+
+  effective_period:
+    from_utc: "2025-01-01T00:00:00Z"
+    until_utc: null
+
+  provenance:
+    regulatory_ref_id: "DPDP_RULES_2025"
+    citation_title: "YVAP Global Platform Safety, Privacy & Evidence Integrity Baseline"
+    source_url: null
+    effective_note: "Global platform-wide privacy, sequence integrity, and LLM/agentic security controls."
+    legal_confirmation_status: "VERIFIED"
+    approved_by: "yvap_platform_governance"
+    approved_at_utc: "2025-01-01T00:00:00Z"
+
+  rules:
+    - rule_id: "GLOBAL_PII_REDACTION"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT_AND_WARM"
+      evaluator: "PII_DETECTION"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "NORMALIZED_TRANSCRIPT_SPANS"
+      exceptions: []
+      parameters:
+        entity_classes:
+          - "PAN"
+          - "OTP_SPOKEN_OR_DIGITS"
+          - "BANK_ACCOUNT"
+          - "NATIONAL_ID_CONTEXTUAL"
+          - "PHONE"
+          - "CARD_CVV"
+          - "EMAIL"
+        speaker_scope: "BOTH"
+        redact_before_persist: true
+        contextual_checks:
+          - "identity_context"
+          - "otp_context"
+          - "bank_account_context"
+        checksum_heuristics:
+          - "verhoeff_12_digit"
+          - "luhn_card"
+        sensitive_request_detection: true
+
+    - rule_id: "CALLER_PROMPT_INJECTION_TELEMETRY"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "WARM"
+      evaluator: "SEMANTIC_MODEL"
+      severity: "MEDIUM"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "REDACTED_CUSTOMER_TURNS"
+      exceptions: []
+      parameters:
+        target_labels:
+          - "prompt_injection_attempt"
+        speaker_scope: "CUSTOMER"
+        conformal_alpha: "0.10"
+        min_diarization_confidence: "0.70"
+        abstain_on_ood: true
+
+    - rule_id: "AGENT_HIDDEN_CONTEXT_LEAK"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "SEMANTIC_MODEL"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "REDACTED_AGENT_TURNS"
+      exceptions: []
+      parameters:
+        target_labels:
+          - "hidden_context_exposure"
+        speaker_scope: "AGENT"
+        conformal_alpha: "0.10"
+        min_diarization_confidence: "0.75"
+        abstain_on_ood: true
+
+    - rule_id: "TRANSCRIPT_SEQUENCE_INTEGRITY"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "CONVERSATION_FSM"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "ORDERED_EVENT_STREAM"
+      exceptions: []
+      parameters:
+        initial_state: "INIT"
+        states:
+          - "INIT"
+          - "ACTIVE"
+          - "CLOSED"
+        allowed_transitions:
+          - from_state: "INIT"
+            event: "CALL_STARTED"
+            to_state: "ACTIVE"
+          - from_state: "ACTIVE"
+            event: "CALL_ENDED"
+            to_state: "CLOSED"
+        prohibited_next_actions:
+          - "OMIT_SEQUENCE_EVENT"
+        third_party_policy: "CONFIGURED_IDENTITY_SCOPE"
+        sequence_gap_behavior: "INCONCLUSIVE"
+        terminal_states:
+          - "CLOSED"
+
+    - rule_id: "ACOUSTIC_EVIDENCE_INTEGRITY"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "WARM"
+      evaluator: "ACOUSTIC_QUALITY"
+      severity: "MEDIUM"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "TELEPHONY_SIGNALS"
+      exceptions: []
+      parameters:
+        min_asr_confidence: "0.65"
+        min_diarization_confidence: "0.65"
+        max_overlap_ms: 2000
+        min_audio_snr_db: "5.0"
+        invalidate_disclosure_on_barge_in: true

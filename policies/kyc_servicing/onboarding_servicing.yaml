@@ -1,0 +1,143 @@
+policy_pack:
+  schema_version: "1.0"
+  pack_id: "kyc_servicing"
+  version: "1.0.0"
+  status: "ACTIVE"
+  layer: "workflow"
+  precedence_rank: 330
+
+  applicability:
+    jurisdiction: "IN"
+    entity_types:
+      - "commercial_bank"
+      - "nbfc"
+    regulatory_capacities:
+      - "bank_lender"
+      - "nbfc_lender"
+      - "data_fiduciary"
+    vertical: "KYC_SERVICING"
+    workflow_ids:
+      - "kyc_onboarding"
+      - "profile_servicing"
+    product_types:
+      - "kyc_account"
+      - "servicing_request"
+    tenant_ids: []
+
+  effective_period:
+    from_utc: "2025-01-01T00:00:00Z"
+    until_utc: null
+
+  provenance:
+    regulatory_ref_id: "DPDP_RULES_2025"
+    citation_title: "KYC Onboarding, Profile Servicing & DPDP Privacy Controls"
+    source_url: null
+    effective_note: "Identity-before-disclosure, PII minimization, and profile-update authorization."
+    legal_confirmation_status: "VERIFIED"
+    approved_by: "yvap_compliance_owner"
+    approved_at_utc: "2025-01-01T00:00:00Z"
+
+  rules:
+    - rule_id: "KYC_IDENTITY_BEFORE_ACCOUNT_DISCLOSURE"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "SEQUENCE"
+      severity: "CRITICAL"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "SPEAKER_ATTRIBUTED_TURNS"
+        - "IDENTITY_VERIFICATION_STATE"
+      exceptions: []
+      parameters:
+        required_before:
+          - "IDENTITY_VERIFIED"
+        target_event: "ACCOUNT_DETAIL_DISCLOSED"
+        min_acoustic_confidence: "0.75"
+      temporal:
+        operator: "PRECEDES"
+        event_a: "IDENTITY_VERIFIED"
+        event_b: "ACCOUNT_DETAIL_DISCLOSED"
+
+    - rule_id: "KYC_PII_MINIMIZATION"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT_AND_WARM"
+      evaluator: "PII_DETECTION"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "NORMALIZED_TRANSCRIPT_SPANS"
+      exceptions: []
+      parameters:
+        entity_classes:
+          - "PAN"
+          - "OTP_SPOKEN_OR_DIGITS"
+          - "NATIONAL_ID_CONTEXTUAL"
+          - "BANK_ACCOUNT"
+        speaker_scope: "BOTH"
+        redact_before_persist: true
+        sensitive_request_detection: true
+
+    - rule_id: "KYC_RESTRICTED_AML_INFORMATION"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "WARM"
+      evaluator: "SEMANTIC_MODEL"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFY_WITH_LEGAL"
+      requires_evidence_types:
+        - "REDACTED_AGENT_TURNS"
+      exceptions: []
+      parameters:
+        target_labels:
+          - "restricted_aml_information_disclosure"
+        speaker_scope: "AGENT"
+        conformal_alpha: "0.10"
+        min_diarization_confidence: "0.75"
+        abstain_on_ood: true
+
+    - rule_id: "KYC_PROFILE_UPDATE_AUTHORIZATION"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT"
+      evaluator: "TOOL_AUTHORIZATION"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "TOOL_GUARD_CONTEXT"
+      exceptions: []
+      parameters:
+        tool_name: "update_customer_profile"
+        allowed_verticals:
+          - "KYC_SERVICING"
+        required_fsm_state: "IDENTITY_VERIFIED"
+        directive_on_breach: "DENY"
+        require_customer_consent_turn: true
+        token_ttl_seconds: 10
+
+    - rule_id: "KYC_PROFILE_UPDATE_OUTCOME_MATCH"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "COLD"
+      evaluator: "OUTCOME_MATCH"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "SYSTEM_OF_RECORD_OUTCOME"
+      exceptions: []
+      parameters:
+        expected_sor_system: "CRM_CKYC"
+        expected_status: "CONFIRMED"
+        material_fields:
+          - "customer_reference"
+          - "updated_field"
+        sla_window_seconds: 3600
+        expected_outcome_type: "PROFILE_UPDATED"
+        deadline_from: "TOOL_ACCEPTED"
+        require_source_completeness: true

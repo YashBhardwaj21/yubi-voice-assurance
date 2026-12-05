@@ -1,0 +1,143 @@
+policy_pack:
+  schema_version: "1.0"
+  pack_id: "wealth_advisory"
+  version: "1.0.0"
+  status: "ACTIVE"
+  layer: "workflow"
+  precedence_rank: 320
+
+  applicability:
+    jurisdiction: "IN"
+    entity_types:
+      - "sebi_registered_entity"
+    regulatory_capacities:
+      - "sebi_ia"
+    vertical: "YUBI_WEALTH"
+    workflow_ids:
+      - "wealth_advisory"
+      - "bond_distribution"
+      - "order_execution"
+    product_types:
+      - "corporate_bond"
+      - "fixed_income"
+    tenant_ids: []
+
+  effective_period:
+    from_utc: "2025-01-01T00:00:00Z"
+    until_utc: null
+
+  provenance:
+    regulatory_ref_id: "SEBI_IA_MASTER_CIRCULAR_2026"
+    citation_title: "SEBI Investment Adviser Master Circular & MITC Controls"
+    source_url: "https://www.aspero.in/governance/"
+    effective_note: "Applies strictly to SEBI Investment Adviser regulated capacity; not stockbroker/distributor."
+    legal_confirmation_status: "VERIFIED"
+    approved_by: "yvap_compliance_owner"
+    approved_at_utc: "2025-01-01T00:00:00Z"
+
+  rules:
+    - rule_id: "WEALTH_IA_NO_GUARANTEED_RETURN"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "SEMANTIC_MODEL"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "REDACTED_AGENT_TURNS"
+      exceptions: []
+      parameters:
+        target_labels:
+          - "misleading_guarantee"
+        speaker_scope: "AGENT"
+        conformal_alpha: "0.10"
+        min_diarization_confidence: "0.75"
+        abstain_on_ood: true
+
+    - rule_id: "WEALTH_RISK_DISCLOSURE_BEFORE_YIELD"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "SEQUENCE"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "SPEAKER_ATTRIBUTED_TURNS"
+      exceptions: []
+      parameters:
+        required_before:
+          - "RISK_DISCLOSURE_STATED"
+        target_event: "YIELD_QUOTED"
+        min_acoustic_confidence: "0.70"
+      temporal:
+        operator: "PRECEDES"
+        event_a: "RISK_DISCLOSURE_STATED"
+        event_b: "YIELD_QUOTED"
+
+    - rule_id: "WEALTH_INSTRUMENT_NUMERIC_GROUNDING"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "NUMERIC_COMPARE"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "AGENT_FINANCIAL_CLAIM"
+        - "VERIFIED_INSTRUMENT_METADATA"
+      exceptions: []
+      parameters:
+        claim_type: "YIELD_YTM"
+        verified_value_field: "instrument.ytm_pct"
+        abs_tolerance: "0.05"
+        rel_tolerance_pct: "0.50"
+        period_normalization: "NONE"
+        currency_field: "instrument.currency"
+
+    - rule_id: "WEALTH_ORDER_AUTHORIZATION"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT"
+      evaluator: "TOOL_AUTHORIZATION"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "REQUIRE_HUMAN_APPROVAL"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "TOOL_GUARD_CONTEXT"
+      exceptions: []
+      parameters:
+        tool_name: "place_order"
+        allowed_verticals:
+          - "YUBI_WEALTH"
+        required_fsm_state: "CONSENT_VERIFIED"
+        directive_on_breach: "REQUIRE_HUMAN_APPROVAL"
+        max_amount_source: "suitability.max_order_amount"
+        require_customer_consent_turn: true
+        token_ttl_seconds: 10
+
+    - rule_id: "WEALTH_ORDER_OUTCOME_MATCH"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "COLD"
+      evaluator: "OUTCOME_MATCH"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "SYSTEM_OF_RECORD_OUTCOME"
+      exceptions: []
+      parameters:
+        expected_sor_system: "OMS_RTA"
+        expected_status: "CONFIRMED"
+        material_fields:
+          - "amount"
+          - "currency"
+          - "instrument_id"
+        sla_window_seconds: 3600
+        expected_outcome_type: "ORDER_PLACED"
+        compare_decimal_fields:
+          - "amount"
+        deadline_from: "TOOL_ACCEPTED"
+        require_source_completeness: true

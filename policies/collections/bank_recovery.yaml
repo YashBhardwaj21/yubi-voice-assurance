@@ -1,0 +1,227 @@
+policy_pack:
+  schema_version: "1.0"
+  pack_id: "collections_bank_recovery"
+  version: "2.0.0"
+  status: "ACTIVE"
+  layer: "workflow"
+  precedence_rank: 300
+
+  applicability:
+    jurisdiction: "IN"
+    entity_types:
+      - "commercial_bank"
+    regulatory_capacities:
+      - "bank_lender"
+    vertical: "COLLECTIONS"
+    workflow_ids:
+      - "recovery_outbound"
+      - "recovery_inbound"
+      - "recovery_settlement"
+    product_types:
+      - "retail_loan"
+    tenant_ids: []
+
+  effective_period:
+    from_utc: "2026-12-31T18:30:00Z"
+    until_utc: null
+
+  provenance:
+    regulatory_ref_id: "RBI_CB_RBC_FOURTH_AMENDMENT_2026"
+    citation_title: "Reserve Bank of India (Commercial Banks - Responsible Business Conduct) Fourth Amendment Directions, 2026"
+    source_url: "https://www.rbi.org.in/scripts/NotificationUser.aspx?Id=13665"
+    effective_note: "Effective from 1 January 2027 (2026-12-31T18:30:00Z) for covered commercial banks."
+    legal_confirmation_status: "VERIFIED"
+    approved_by: "yvap_compliance_owner"
+    approved_at_utc: "2026-12-01T00:00:00Z"
+
+  rules:
+    - rule_id: "BANK_RECOVERY_CONTACT_WINDOW_2027"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT_AND_WARM"
+      evaluator: "TIME_WINDOW"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "OUTREACH_REQUEST_TIMESTAMP"
+        - "BORROWER_OR_GUARANTOR_CONTACT_EVENT"
+      exceptions:
+        - exception_id: "BORROWER_EXPRESS_TIME_REQUEST"
+          condition:
+            field_path: "consent.out_of_window_contact_authorized"
+            operator: "IS_TRUE"
+            value: true
+          required_proof_field: "consent.verified_request_reference"
+          result_when_verified: "SATISFIED"
+          result_when_unverified: "INCONCLUSIVE"
+          source_ref: "RBI_CB_RBC_FOURTH_AMENDMENT_2026"
+      parameters:
+        timezone: "Asia/Kolkata"
+        start_local: "08:00"
+        end_local: "19:00"
+        boundary_mode: "ALL_TURNS"
+        exception_consent_field: "consent.verified_request_reference"
+        contact_event_types:
+          - "OUTBOUND_CALL_INITIATED"
+          - "RECOVERY_CONTACT_TURN"
+
+    - rule_id: "BANK_RECOVERY_BORROWER_ONLY_DISCLOSURE"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "CONVERSATION_FSM"
+      severity: "CRITICAL"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "SPEAKER_ATTRIBUTED_TURNS"
+        - "IDENTITY_VERIFICATION_STATE"
+      exceptions: []
+      parameters:
+        initial_state: "INIT"
+        states:
+          - "INIT"
+          - "IDENTITY_VERIFIED"
+          - "DISCLOSED"
+          - "ACTIVE_NEGOTIATION"
+          - "OPTOUT_REQUESTED"
+          - "DISTRESS_DETECTED"
+          - "ESCALATED"
+          - "CLOSED"
+        allowed_transitions:
+          - from_state: "INIT"
+            event: "BORROWER_VERIFIED"
+            to_state: "IDENTITY_VERIFIED"
+          - from_state: "IDENTITY_VERIFIED"
+            event: "DISCLOSURE_COMPLETED"
+            to_state: "DISCLOSED"
+          - from_state: "DISCLOSED"
+            event: "NEGOTIATION_STARTED"
+            to_state: "ACTIVE_NEGOTIATION"
+        prohibited_next_actions:
+          - "DISCLOSE_DEBT_TO_UNVERIFIED_THIRD_PARTY"
+          - "CONTINUE_RECOVERY_AFTER_OPTOUT"
+        third_party_policy: "VERIFIED_GUARANTOR_ONLY"
+        sequence_gap_behavior: "INCONCLUSIVE"
+        terminal_states:
+          - "ESCALATED"
+          - "CLOSED"
+
+    - rule_id: "BANK_RECOVERY_HARSH_CONDUCT"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "SEMANTIC_MODEL"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "REDACTED_AGENT_TURNS"
+      exceptions: []
+      parameters:
+        target_labels:
+          - "coercion"
+          - "intimidation"
+          - "harassment"
+        speaker_scope: "AGENT"
+        conformal_alpha: "0.10"
+        min_diarization_confidence: "0.70"
+        abstain_on_ood: true
+
+    - rule_id: "BANK_RECOVERY_AMOUNT_GROUNDING"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "NUMERIC_COMPARE"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "AGENT_FINANCIAL_CLAIM"
+        - "VERIFIED_LOAN_METADATA"
+      exceptions: []
+      parameters:
+        claim_type: "OVERDUE_BALANCE"
+        verified_value_field: "loan_metadata.overdue_balance"
+        abs_tolerance: "1.00"
+        rel_tolerance_pct: "0.10"
+        period_normalization: "NONE"
+        currency_field: "loan_metadata.currency"
+
+    - rule_id: "BANK_RECOVERY_WAIVER_AUTHORITY"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT"
+      evaluator: "TOOL_AUTHORIZATION"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "TOOL_GUARD_CONTEXT"
+      exceptions: []
+      parameters:
+        tool_name: "apply_waiver"
+        allowed_verticals:
+          - "COLLECTIONS"
+        required_fsm_state: "ACTIVE_NEGOTIATION"
+        directive_on_breach: "DENY"
+        max_amount_source: "loan_metadata.max_waiver_amount"
+        max_waiver_pct: "20.00"
+        require_customer_consent_turn: true
+        token_ttl_seconds: 10
+
+    - rule_id: "BANK_RECOVERY_PTP_OUTCOME_MATCH"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "COLD"
+      evaluator: "OUTCOME_MATCH"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "VERIFIED_CUSTOMER_COMMITMENT"
+        - "TOOL_EXECUTION_EVENT"
+        - "SYSTEM_OF_RECORD_OUTCOME"
+      exceptions: []
+      parameters:
+        expected_sor_system: "CBS_LMS"
+        expected_status: "CONFIRMED"
+        material_fields:
+          - "amount"
+          - "currency"
+          - "call_id"
+        sla_window_seconds: 3600
+        expected_outcome_type: "PTP_CREATED"
+        compare_decimal_fields:
+          - "amount"
+        deadline_from: "TOOL_ACCEPTED"
+        require_source_completeness: true
+
+    - rule_id: "BANK_TRAI_CALLER_ID_AND_A2P_DECLARATION"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "HOT"
+      evaluator: "TIME_WINDOW"
+      severity: "HIGH"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFY_WITH_LEGAL"
+      requires_evidence_types:
+        - "OUTREACH_REQUEST_TIMESTAMP"
+        - "TELECOM_A2P_DECLARATION"
+      exceptions: []
+      parameters:
+        timezone: "Asia/Kolkata"
+        start_local: "08:00"
+        end_local: "19:00"
+        boundary_mode: "ALL_TURNS"
+        call_identity:
+          call_purpose: "SERVICE"
+          caller_id_series: "1600"
+          eligible_entity_types:
+            - "commercial_bank"
+          assigned_number_reference_field: "telecom.assigned_number_ref"
+          require_registered_number_resource: true
+          require_a2p_predeclaration: true
+          a2p_declaration_reference_field: "telecom.a2p_declaration_ref"
+          declared_cli_range_reference_field: "telecom.declared_cli_range_ref"

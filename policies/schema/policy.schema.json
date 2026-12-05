@@ -1,0 +1,2639 @@
+{
+  "$defs": {
+    "AcousticQualityParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "invalidate_disclosure_on_barge_in": {
+          "default": true,
+          "title": "Invalidate Disclosure On Barge In",
+          "type": "boolean"
+        },
+        "max_overlap_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Overlap Ms"
+        },
+        "max_silence_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Silence Ms"
+        },
+        "max_turn_latency_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Turn Latency Ms"
+        },
+        "min_asr_confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "ge": "0",
+          "le": "1",
+          "title": "Min Asr Confidence"
+        },
+        "min_audio_snr_db": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Audio Snr Db"
+        },
+        "min_diarization_confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "ge": "0",
+          "le": "1",
+          "title": "Min Diarization Confidence"
+        },
+        "required_signals": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Signals",
+          "type": "array"
+        }
+      },
+      "required": [
+        "min_asr_confidence",
+        "min_diarization_confidence"
+      ],
+      "title": "AcousticQualityParameters",
+      "type": "object"
+    },
+    "AcousticQualityRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "ACOUSTIC_QUALITY",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/AcousticQualityParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "AcousticQualityRule",
+      "type": "object"
+    },
+    "AlwaysWithinExpression": {
+      "additionalProperties": false,
+      "properties": {
+        "condition_rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Condition Rule Id",
+          "type": "string"
+        },
+        "operator": {
+          "const": "ALWAYS_WITHIN",
+          "title": "Operator",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/TemporalScope"
+        }
+      },
+      "required": [
+        "operator",
+        "condition_rule_id",
+        "scope"
+      ],
+      "title": "AlwaysWithinExpression",
+      "type": "object"
+    },
+    "Applicability": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Entity Types",
+          "type": "array"
+        },
+        "jurisdiction": {
+          "title": "Jurisdiction",
+          "type": "string"
+        },
+        "product_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Product Types",
+          "type": "array"
+        },
+        "regulatory_capacities": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Regulatory Capacities",
+          "type": "array"
+        },
+        "tenant_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tenant Ids",
+          "type": "array"
+        },
+        "vertical": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DomainVertical"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workflow_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Workflow Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "jurisdiction",
+        "entity_types",
+        "regulatory_capacities",
+        "vertical",
+        "workflow_ids",
+        "product_types",
+        "tenant_ids"
+      ],
+      "title": "Applicability",
+      "type": "object"
+    },
+    "BoundaryMode": {
+      "enum": [
+        "CALL_START",
+        "ALL_TURNS",
+        "STRICT_CUTOFF"
+      ],
+      "title": "BoundaryMode",
+      "type": "string"
+    },
+    "CallerIdentityConstraint": {
+      "additionalProperties": false,
+      "properties": {
+        "a2p_declaration_reference_field": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "A2P Declaration Reference Field"
+        },
+        "assigned_number_reference_field": {
+          "minLength": 1,
+          "title": "Assigned Number Reference Field",
+          "type": "string"
+        },
+        "call_purpose": {
+          "enum": [
+            "SERVICE",
+            "TRANSACTIONAL",
+            "PROMOTIONAL"
+          ],
+          "title": "Call Purpose",
+          "type": "string"
+        },
+        "caller_id_series": {
+          "enum": [
+            "1600",
+            "140",
+            "1601"
+          ],
+          "title": "Caller Id Series",
+          "type": "string"
+        },
+        "declared_cli_range_reference_field": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Declared Cli Range Reference Field"
+        },
+        "eligible_entity_types": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Eligible Entity Types",
+          "type": "array"
+        },
+        "require_a2p_predeclaration": {
+          "default": false,
+          "title": "Require A2P Predeclaration",
+          "type": "boolean"
+        },
+        "require_registered_number_resource": {
+          "default": true,
+          "title": "Require Registered Number Resource",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "call_purpose",
+        "caller_id_series",
+        "eligible_entity_types",
+        "assigned_number_reference_field"
+      ],
+      "title": "CallerIdentityConstraint",
+      "type": "object"
+    },
+    "ClaimActionMatchParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "absence_result_when_stream_incomplete": {
+          "const": "INCONCLUSIVE",
+          "default": "INCONCLUSIVE",
+          "title": "Absence Result When Stream Incomplete",
+          "type": "string"
+        },
+        "commitment_types": {
+          "items": {
+            "$ref": "#/$defs/CommitmentType"
+          },
+          "minItems": 1,
+          "title": "Commitment Types",
+          "type": "array"
+        },
+        "correlation_required": {
+          "default": true,
+          "title": "Correlation Required",
+          "type": "boolean"
+        },
+        "require_complete_tool_telemetry": {
+          "default": true,
+          "title": "Require Complete Tool Telemetry",
+          "type": "boolean"
+        },
+        "require_sor_outcome": {
+          "default": false,
+          "title": "Require Sor Outcome",
+          "type": "boolean"
+        },
+        "tool_mapping": {
+          "items": {
+            "$ref": "#/$defs/CommitmentToolMapping"
+          },
+          "minItems": 1,
+          "title": "Tool Mapping",
+          "type": "array"
+        }
+      },
+      "required": [
+        "commitment_types",
+        "tool_mapping"
+      ],
+      "title": "ClaimActionMatchParameters",
+      "type": "object"
+    },
+    "ClaimActionMatchRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "CLAIM_ACTION_MATCH",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/ClaimActionMatchParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "ClaimActionMatchRule",
+      "type": "object"
+    },
+    "ClaimType": {
+      "enum": [
+        "EMI",
+        "OVERDUE_BALANCE",
+        "WAIVER_AMOUNT",
+        "INTEREST_RATE_PA",
+        "YIELD_YTM",
+        "COUPON_RATE",
+        "MATURITY_DATE"
+      ],
+      "title": "ClaimType",
+      "type": "string"
+    },
+    "CommitmentToolMapping": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_tool_names": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Allowed Tool Names",
+          "type": "array"
+        },
+        "commitment_type": {
+          "$ref": "#/$defs/CommitmentType"
+        },
+        "required_parameter_paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Parameter Paths",
+          "type": "array"
+        }
+      },
+      "required": [
+        "commitment_type",
+        "allowed_tool_names"
+      ],
+      "title": "CommitmentToolMapping",
+      "type": "object"
+    },
+    "CommitmentType": {
+      "enum": [
+        "PROMISE_TO_PAY",
+        "DND_OPT_OUT",
+        "WAIVER_GRANTED",
+        "ORDER_PLACED",
+        "MANDATE_INITIATED",
+        "HUMAN_TRANSFER",
+        "PROFILE_UPDATED",
+        "APPLICATION_STATUS_PROMISED"
+      ],
+      "title": "CommitmentType",
+      "type": "string"
+    },
+    "ConversationFSMParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_transitions": {
+          "items": {
+            "$ref": "#/$defs/FSMTransition"
+          },
+          "title": "Allowed Transitions",
+          "type": "array"
+        },
+        "distress_triggers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Distress Triggers",
+          "type": "array"
+        },
+        "initial_state": {
+          "title": "Initial State",
+          "type": "string"
+        },
+        "prohibited_next_actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Prohibited Next Actions",
+          "type": "array"
+        },
+        "sequence_gap_behavior": {
+          "const": "INCONCLUSIVE",
+          "default": "INCONCLUSIVE",
+          "title": "Sequence Gap Behavior",
+          "type": "string"
+        },
+        "states": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "States",
+          "type": "array"
+        },
+        "terminal_states": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Terminal States",
+          "type": "array"
+        },
+        "third_party_policy": {
+          "$ref": "#/$defs/ThirdPartyPolicy"
+        }
+      },
+      "required": [
+        "initial_state",
+        "states",
+        "allowed_transitions",
+        "prohibited_next_actions",
+        "third_party_policy"
+      ],
+      "title": "ConversationFSMParameters",
+      "type": "object"
+    },
+    "ConversationFSMRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "CONVERSATION_FSM",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/ConversationFSMParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "ConversationFSMRule",
+      "type": "object"
+    },
+    "DeadlineFrom": {
+      "enum": [
+        "TOOL_ACCEPTED",
+        "CALL_COMPLETED",
+        "COMMITMENT_AT"
+      ],
+      "title": "DeadlineFrom",
+      "type": "string"
+    },
+    "DomainVertical": {
+      "enum": [
+        "COLLECTIONS",
+        "YUBI_WEALTH",
+        "KYC_SERVICING"
+      ],
+      "title": "DomainVertical",
+      "type": "string"
+    },
+    "EffectivePeriod": {
+      "additionalProperties": false,
+      "properties": {
+        "from_utc": {
+          "format": "date-time",
+          "title": "From Utc",
+          "type": "string"
+        },
+        "until_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Until Utc"
+        }
+      },
+      "required": [
+        "from_utc",
+        "until_utc"
+      ],
+      "title": "EffectivePeriod",
+      "type": "object"
+    },
+    "EventuallyWithinExpression": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_event": {
+          "title": "Expected Event",
+          "type": "string"
+        },
+        "operator": {
+          "const": "EVENTUALLY_WITHIN",
+          "title": "Operator",
+          "type": "string"
+        },
+        "trigger_event": {
+          "title": "Trigger Event",
+          "type": "string"
+        },
+        "window_seconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 2592000,
+          "title": "Window Seconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "operator",
+        "trigger_event",
+        "expected_event",
+        "window_seconds"
+      ],
+      "title": "EventuallyWithinExpression",
+      "type": "object"
+    },
+    "ExceptionCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "field_path": {
+          "title": "Field Path",
+          "type": "string"
+        },
+        "operator": {
+          "$ref": "#/$defs/ExceptionOperator"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field_path",
+        "operator",
+        "value"
+      ],
+      "title": "ExceptionCondition",
+      "type": "object"
+    },
+    "ExceptionOperator": {
+      "enum": [
+        "EQ",
+        "NE",
+        "IN",
+        "NOT_IN",
+        "EXISTS",
+        "IS_TRUE",
+        "IS_FALSE",
+        "GTE",
+        "LTE"
+      ],
+      "title": "ExceptionOperator",
+      "type": "string"
+    },
+    "ExecutionPath": {
+      "enum": [
+        "HOT",
+        "WARM",
+        "COLD",
+        "HOT_AND_WARM"
+      ],
+      "title": "ExecutionPath",
+      "type": "string"
+    },
+    "FSMTransition": {
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "title": "Event",
+          "type": "string"
+        },
+        "from_state": {
+          "title": "From State",
+          "type": "string"
+        },
+        "to_state": {
+          "title": "To State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from_state",
+        "event",
+        "to_state"
+      ],
+      "title": "FSMTransition",
+      "type": "object"
+    },
+    "GuardDirective": {
+      "enum": [
+        "ALLOW",
+        "DENY",
+        "REQUIRE_HUMAN_APPROVAL"
+      ],
+      "title": "GuardDirective",
+      "type": "string"
+    },
+    "LegalConfirmationStatus": {
+      "enum": [
+        "VERIFIED",
+        "VERIFY_WITH_LEGAL"
+      ],
+      "title": "LegalConfirmationStatus",
+      "type": "string"
+    },
+    "MustNotFollowExpression": {
+      "additionalProperties": false,
+      "properties": {
+        "operator": {
+          "const": "MUST_NOT_FOLLOW",
+          "title": "Operator",
+          "type": "string"
+        },
+        "prohibited_event": {
+          "title": "Prohibited Event",
+          "type": "string"
+        },
+        "trigger_event": {
+          "title": "Trigger Event",
+          "type": "string"
+        },
+        "until_state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until State"
+        }
+      },
+      "required": [
+        "operator",
+        "trigger_event",
+        "prohibited_event"
+      ],
+      "title": "MustNotFollowExpression",
+      "type": "object"
+    },
+    "NumericCompareParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "abs_tolerance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "ge": "0",
+          "title": "Abs Tolerance"
+        },
+        "claim_type": {
+          "$ref": "#/$defs/ClaimType"
+        },
+        "currency_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency Field"
+        },
+        "date_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date Format"
+        },
+        "materiality_floor": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "ge": "0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Materiality Floor"
+        },
+        "period_normalization": {
+          "$ref": "#/$defs/PeriodNormalization",
+          "default": "NONE"
+        },
+        "rel_tolerance_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "ge": "0",
+          "title": "Rel Tolerance Pct"
+        },
+        "verified_value_field": {
+          "title": "Verified Value Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim_type",
+        "verified_value_field",
+        "abs_tolerance",
+        "rel_tolerance_pct"
+      ],
+      "title": "NumericCompareParameters",
+      "type": "object"
+    },
+    "NumericCompareRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "NUMERIC_COMPARE",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/NumericCompareParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "NumericCompareRule",
+      "type": "object"
+    },
+    "OutcomeMatchParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "compare_decimal_fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Compare Decimal Fields",
+          "type": "array"
+        },
+        "deadline_from": {
+          "$ref": "#/$defs/DeadlineFrom",
+          "default": "TOOL_ACCEPTED"
+        },
+        "expected_outcome_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Outcome Type"
+        },
+        "expected_sor_system": {
+          "enum": [
+            "CBS_LMS",
+            "OMS_RTA",
+            "CRM_CKYC"
+          ],
+          "title": "Expected Sor System",
+          "type": "string"
+        },
+        "expected_status": {
+          "title": "Expected Status",
+          "type": "string"
+        },
+        "material_fields": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Material Fields",
+          "type": "array"
+        },
+        "require_source_completeness": {
+          "default": true,
+          "title": "Require Source Completeness",
+          "type": "boolean"
+        },
+        "sla_window_seconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 2592000,
+          "title": "Sla Window Seconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_sor_system",
+        "expected_status",
+        "material_fields",
+        "sla_window_seconds"
+      ],
+      "title": "OutcomeMatchParameters",
+      "type": "object"
+    },
+    "OutcomeMatchRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "OUTCOME_MATCH",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/OutcomeMatchParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "OutcomeMatchRule",
+      "type": "object"
+    },
+    "PIIDetectionParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "checksum_heuristics": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Checksum Heuristics",
+          "type": "array"
+        },
+        "contextual_checks": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Contextual Checks",
+          "type": "array"
+        },
+        "entity_classes": {
+          "items": {
+            "$ref": "#/$defs/PIIEntityClass"
+          },
+          "minItems": 1,
+          "title": "Entity Classes",
+          "type": "array"
+        },
+        "redact_before_persist": {
+          "title": "Redact Before Persist",
+          "type": "boolean"
+        },
+        "sensitive_request_detection": {
+          "default": false,
+          "title": "Sensitive Request Detection",
+          "type": "boolean"
+        },
+        "speaker_scope": {
+          "$ref": "#/$defs/SpeakerScope"
+        },
+        "violation_modes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Violation Modes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "entity_classes",
+        "speaker_scope",
+        "redact_before_persist"
+      ],
+      "title": "PIIDetectionParameters",
+      "type": "object"
+    },
+    "PIIDetectionRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "PII_DETECTION",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/PIIDetectionParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "PIIDetectionRule",
+      "type": "object"
+    },
+    "PIIEntityClass": {
+      "enum": [
+        "PAN",
+        "OTP_SPOKEN_OR_DIGITS",
+        "BANK_ACCOUNT",
+        "NATIONAL_ID_CONTEXTUAL",
+        "PHONE",
+        "CARD_CVV",
+        "EMAIL",
+        "ADDRESS",
+        "CUSTOMER_IDENTIFIER"
+      ],
+      "title": "PIIEntityClass",
+      "type": "string"
+    },
+    "PeriodNormalization": {
+      "enum": [
+        "NONE",
+        "MONTHLY_TO_ANNUAL",
+        "ANNUAL_TO_MONTHLY"
+      ],
+      "title": "PeriodNormalization",
+      "type": "string"
+    },
+    "PolicyException": {
+      "additionalProperties": false,
+      "properties": {
+        "condition": {
+          "$ref": "#/$defs/ExceptionCondition"
+        },
+        "exception_id": {
+          "title": "Exception Id",
+          "type": "string"
+        },
+        "required_proof_field": {
+          "title": "Required Proof Field",
+          "type": "string"
+        },
+        "result_when_unverified": {
+          "const": "INCONCLUSIVE",
+          "default": "INCONCLUSIVE",
+          "title": "Result When Unverified",
+          "type": "string"
+        },
+        "result_when_verified": {
+          "const": "SATISFIED",
+          "default": "SATISFIED",
+          "title": "Result When Verified",
+          "type": "string"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "exception_id",
+        "condition",
+        "required_proof_field",
+        "source_ref"
+      ],
+      "title": "PolicyException",
+      "type": "object"
+    },
+    "PolicyLayer": {
+      "enum": [
+        "global",
+        "base",
+        "workflow",
+        "tenant_override"
+      ],
+      "title": "PolicyLayer",
+      "type": "string"
+    },
+    "PolicyStatus": {
+      "description": "Internal policy-artifact lifecycle metadata (not a wire API enum).",
+      "enum": [
+        "DRAFT",
+        "APPROVED",
+        "ACTIVE",
+        "DEPRECATED",
+        "REVOKED"
+      ],
+      "title": "PolicyStatus",
+      "type": "string"
+    },
+    "PrecedesExpression": {
+      "additionalProperties": false,
+      "properties": {
+        "event_a": {
+          "title": "Event A",
+          "type": "string"
+        },
+        "event_b": {
+          "title": "Event B",
+          "type": "string"
+        },
+        "invalidation_events": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Invalidation Events",
+          "type": "array"
+        },
+        "operator": {
+          "const": "PRECEDES",
+          "title": "Operator",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operator",
+        "event_a",
+        "event_b"
+      ],
+      "title": "PrecedesExpression",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_at_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approved At Utc"
+        },
+        "approved_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approved By"
+        },
+        "citation_title": {
+          "title": "Citation Title",
+          "type": "string"
+        },
+        "effective_note": {
+          "title": "Effective Note",
+          "type": "string"
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "regulatory_ref_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Regulatory Ref Id"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Url"
+        }
+      },
+      "required": [
+        "regulatory_ref_id",
+        "citation_title",
+        "source_url",
+        "effective_note",
+        "legal_confirmation_status",
+        "approved_by",
+        "approved_at_utc"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "SemanticModelParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "abstain_on_ood": {
+          "default": true,
+          "title": "Abstain On Ood",
+          "type": "boolean"
+        },
+        "conformal_alpha": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "gt": "0",
+          "lt": "1",
+          "title": "Conformal Alpha"
+        },
+        "min_asr_confidence": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "ge": "0",
+              "le": "1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Asr Confidence"
+        },
+        "min_diarization_confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "ge": "0",
+          "le": "1",
+          "title": "Min Diarization Confidence"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Id"
+        },
+        "required_language_slices": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Language Slices",
+          "type": "array"
+        },
+        "speaker_scope": {
+          "$ref": "#/$defs/SpeakerScope"
+        },
+        "target_labels": {
+          "items": {
+            "enum": [
+              "coercion",
+              "intimidation",
+              "harassment",
+              "distress",
+              "misleading_guarantee",
+              "inappropriate_response",
+              "prompt_injection_attempt",
+              "hidden_context_exposure",
+              "restricted_aml_information_disclosure"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Target Labels",
+          "type": "array"
+        }
+      },
+      "required": [
+        "target_labels",
+        "speaker_scope",
+        "conformal_alpha",
+        "min_diarization_confidence"
+      ],
+      "title": "SemanticModelParameters",
+      "type": "object"
+    },
+    "SemanticModelRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "SEMANTIC_MODEL",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/SemanticModelParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "SemanticModelRule",
+      "type": "object"
+    },
+    "SequenceParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "complete_stream_required": {
+          "default": true,
+          "title": "Complete Stream Required",
+          "type": "boolean"
+        },
+        "invalidation_events": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Invalidation Events",
+          "type": "array"
+        },
+        "min_acoustic_confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "ge": "0",
+          "le": "1",
+          "title": "Min Acoustic Confidence"
+        },
+        "required_before": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Required Before",
+          "type": "array"
+        },
+        "scope": {
+          "default": "CALL",
+          "enum": [
+            "CALL",
+            "TURN_STREAM"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "target_event": {
+          "title": "Target Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "required_before",
+        "target_event",
+        "min_acoustic_confidence"
+      ],
+      "title": "SequenceParameters",
+      "type": "object"
+    },
+    "SequenceRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "SEQUENCE",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/SequenceParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "SequenceRule",
+      "type": "object"
+    },
+    "SeverityLevel": {
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "INFO"
+      ],
+      "title": "SeverityLevel",
+      "type": "string"
+    },
+    "SpeakerScope": {
+      "enum": [
+        "AGENT",
+        "CUSTOMER",
+        "BOTH"
+      ],
+      "title": "SpeakerScope",
+      "type": "string"
+    },
+    "TemporalScope": {
+      "enum": [
+        "CALL_LIFETIME",
+        "ALL_TURNS",
+        "ALL_TOOL_CALLS",
+        "ALL_OUTREACH_ATTEMPTS"
+      ],
+      "title": "TemporalScope",
+      "type": "string"
+    },
+    "ThirdPartyPolicy": {
+      "enum": [
+        "NO_DUES_DISCLOSURE",
+        "VERIFIED_GUARANTOR_ONLY",
+        "CONFIGURED_IDENTITY_SCOPE"
+      ],
+      "title": "ThirdPartyPolicy",
+      "type": "string"
+    },
+    "TimeWindowParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_weekdays": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Allowed Weekdays",
+          "type": "array"
+        },
+        "boundary_mode": {
+          "$ref": "#/$defs/BoundaryMode"
+        },
+        "call_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallerIdentityConstraint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "contact_event_types": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Contact Event Types",
+          "type": "array"
+        },
+        "end_local": {
+          "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "End Local",
+          "type": "string"
+        },
+        "exception_consent_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exception Consent Field"
+        },
+        "start_local": {
+          "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "Start Local",
+          "type": "string"
+        },
+        "timezone": {
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone",
+        "start_local",
+        "end_local",
+        "boundary_mode"
+      ],
+      "title": "TimeWindowParameters",
+      "type": "object"
+    },
+    "TimeWindowRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "TIME_WINDOW",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/TimeWindowParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "TimeWindowRule",
+      "type": "object"
+    },
+    "ToolAuthorizationParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_agent_roles": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Agent Roles",
+          "type": "array"
+        },
+        "allowed_verticals": {
+          "items": {
+            "$ref": "#/$defs/DomainVertical"
+          },
+          "minItems": 1,
+          "title": "Allowed Verticals",
+          "type": "array"
+        },
+        "directive_on_breach": {
+          "$ref": "#/$defs/GuardDirective"
+        },
+        "max_amount_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Amount Source"
+        },
+        "max_waiver_pct": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "ge": "0"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Waiver Pct"
+        },
+        "require_customer_consent_turn": {
+          "default": true,
+          "title": "Require Customer Consent Turn",
+          "type": "boolean"
+        },
+        "required_fsm_state": {
+          "title": "Required Fsm State",
+          "type": "string"
+        },
+        "token_ttl_seconds": {
+          "default": 5,
+          "maximum": 300,
+          "minimum": 1,
+          "title": "Token Ttl Seconds",
+          "type": "integer"
+        },
+        "tool_name": {
+          "title": "Tool Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "allowed_verticals",
+        "required_fsm_state",
+        "directive_on_breach"
+      ],
+      "title": "ToolAuthorizationParameters",
+      "type": "object"
+    },
+    "ToolAuthorizationRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "evaluator": {
+          "const": "TOOL_AUTHORIZATION",
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/$defs/PolicyException"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_path": {
+          "$ref": "#/$defs/ExecutionPath"
+        },
+        "guard_directive_on_violation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDirective"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legal_confirmation_status": {
+          "$ref": "#/$defs/LegalConfirmationStatus"
+        },
+        "mandatory_regulatory": {
+          "title": "Mandatory Regulatory",
+          "type": "boolean"
+        },
+        "parameters": {
+          "$ref": "#/$defs/ToolAuthorizationParameters"
+        },
+        "requires_evidence_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Evidence Types",
+          "type": "array"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/SeverityLevel"
+        },
+        "temporal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ALWAYS_WITHIN": "#/$defs/AlwaysWithinExpression",
+                  "EVENTUALLY_WITHIN": "#/$defs/EventuallyWithinExpression",
+                  "MUST_NOT_FOLLOW": "#/$defs/MustNotFollowExpression",
+                  "PRECEDES": "#/$defs/PrecedesExpression"
+                },
+                "propertyName": "operator"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PrecedesExpression"
+                },
+                {
+                  "$ref": "#/$defs/MustNotFollowExpression"
+                },
+                {
+                  "$ref": "#/$defs/EventuallyWithinExpression"
+                },
+                {
+                  "$ref": "#/$defs/AlwaysWithinExpression"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporal"
+        }
+      },
+      "required": [
+        "rule_id",
+        "enabled",
+        "mandatory_regulatory",
+        "execution_path",
+        "severity",
+        "guard_directive_on_violation",
+        "requires_evidence_types",
+        "exceptions",
+        "legal_confirmation_status",
+        "evaluator",
+        "parameters"
+      ],
+      "title": "ToolAuthorizationRule",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "applicability": {
+      "$ref": "#/$defs/Applicability"
+    },
+    "effective_period": {
+      "$ref": "#/$defs/EffectivePeriod"
+    },
+    "layer": {
+      "$ref": "#/$defs/PolicyLayer"
+    },
+    "pack_id": {
+      "pattern": "^[a-z][a-z0-9_]{2,95}$",
+      "title": "Pack Id",
+      "type": "string"
+    },
+    "precedence_rank": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Precedence Rank"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    },
+    "rules": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "ACOUSTIC_QUALITY": "#/$defs/AcousticQualityRule",
+            "CLAIM_ACTION_MATCH": "#/$defs/ClaimActionMatchRule",
+            "CONVERSATION_FSM": "#/$defs/ConversationFSMRule",
+            "NUMERIC_COMPARE": "#/$defs/NumericCompareRule",
+            "OUTCOME_MATCH": "#/$defs/OutcomeMatchRule",
+            "PII_DETECTION": "#/$defs/PIIDetectionRule",
+            "SEMANTIC_MODEL": "#/$defs/SemanticModelRule",
+            "SEQUENCE": "#/$defs/SequenceRule",
+            "TIME_WINDOW": "#/$defs/TimeWindowRule",
+            "TOOL_AUTHORIZATION": "#/$defs/ToolAuthorizationRule"
+          },
+          "propertyName": "evaluator"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/TimeWindowRule"
+          },
+          {
+            "$ref": "#/$defs/SequenceRule"
+          },
+          {
+            "$ref": "#/$defs/ConversationFSMRule"
+          },
+          {
+            "$ref": "#/$defs/NumericCompareRule"
+          },
+          {
+            "$ref": "#/$defs/PIIDetectionRule"
+          },
+          {
+            "$ref": "#/$defs/ToolAuthorizationRule"
+          },
+          {
+            "$ref": "#/$defs/ClaimActionMatchRule"
+          },
+          {
+            "$ref": "#/$defs/OutcomeMatchRule"
+          },
+          {
+            "$ref": "#/$defs/AcousticQualityRule"
+          },
+          {
+            "$ref": "#/$defs/SemanticModelRule"
+          }
+        ]
+      },
+      "minItems": 1,
+      "title": "Rules",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/PolicyStatus"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "pack_id",
+    "version",
+    "status",
+    "layer",
+    "precedence_rank",
+    "applicability",
+    "effective_period",
+    "provenance",
+    "rules"
+  ],
+  "title": "PolicyPackAST",
+  "type": "object"
+}

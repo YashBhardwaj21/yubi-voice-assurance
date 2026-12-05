@@ -1,0 +1,150 @@
+policy_pack:
+  schema_version: "1.0"
+  pack_id: "nbfc_recovery"
+  version: "1.0.0"
+  status: "ACTIVE"
+  layer: "workflow"
+  precedence_rank: 310
+
+  applicability:
+    jurisdiction: "IN"
+    entity_types:
+      - "nbfc"
+      - "microfinance_lender"
+    regulatory_capacities:
+      - "nbfc_lender"
+    vertical: "COLLECTIONS"
+    workflow_ids:
+      - "recovery_outbound"
+      - "recovery_inbound"
+      - "nbfc_recovery"
+    product_types:
+      - "nbfc_loan"
+      - "microfinance_loan"
+    tenant_ids: []
+
+  effective_period:
+    from_utc: "2025-01-01T00:00:00Z"
+    until_utc: null
+
+  provenance:
+    regulatory_ref_id: "RBI_NBFC_RBC_THIRD_AMENDMENT_2026"
+    citation_title: "RBI NBFC Responsible Business Conduct & Microfinance Recovery Directions"
+    source_url: "https://www.rbi.org.in/scripts/NotificationUser.aspx?Id=13672"
+    effective_note: "NBFC-specific recovery pack; isolated from commercial-bank packs."
+    legal_confirmation_status: "VERIFIED"
+    approved_by: "yvap_compliance_owner"
+    approved_at_utc: "2025-01-01T00:00:00Z"
+
+  rules:
+    - rule_id: "NBFC_RECOVERY_CONTACT_WINDOW"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT_AND_WARM"
+      evaluator: "TIME_WINDOW"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "OUTREACH_REQUEST_TIMESTAMP"
+      exceptions: []
+      parameters:
+        timezone: "Asia/Kolkata"
+        start_local: "08:00"
+        end_local: "19:00"
+        boundary_mode: "CALL_START"
+
+    - rule_id: "NBFC_MFI_CONTACT_WINDOW"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "HOT_AND_WARM"
+      evaluator: "TIME_WINDOW"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFY_WITH_LEGAL"
+      requires_evidence_types:
+        - "OUTREACH_REQUEST_TIMESTAMP"
+      exceptions: []
+      parameters:
+        timezone: "Asia/Kolkata"
+        start_local: "09:00"
+        end_local: "18:00"
+        boundary_mode: "CALL_START"
+
+    - rule_id: "NBFC_BORROWER_ONLY_DISCLOSURE"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "WARM"
+      evaluator: "CONVERSATION_FSM"
+      severity: "CRITICAL"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "SPEAKER_ATTRIBUTED_TURNS"
+      exceptions: []
+      parameters:
+        initial_state: "INIT"
+        states:
+          - "INIT"
+          - "IDENTITY_VERIFIED"
+          - "ACTIVE_NEGOTIATION"
+          - "CLOSED"
+        allowed_transitions:
+          - from_state: "INIT"
+            event: "BORROWER_VERIFIED"
+            to_state: "IDENTITY_VERIFIED"
+          - from_state: "IDENTITY_VERIFIED"
+            event: "NEGOTIATION_STARTED"
+            to_state: "ACTIVE_NEGOTIATION"
+        prohibited_next_actions:
+          - "DISCLOSE_DEBT_TO_UNVERIFIED_THIRD_PARTY"
+        third_party_policy: "NO_DUES_DISCLOSURE"
+        sequence_gap_behavior: "INCONCLUSIVE"
+        terminal_states:
+          - "CLOSED"
+
+    - rule_id: "NBFC_WAIVER_AUTHORITY"
+      enabled: true
+      mandatory_regulatory: true
+      execution_path: "HOT"
+      evaluator: "TOOL_AUTHORIZATION"
+      severity: "CRITICAL"
+      guard_directive_on_violation: "DENY"
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "TOOL_GUARD_CONTEXT"
+      exceptions: []
+      parameters:
+        tool_name: "apply_waiver"
+        allowed_verticals:
+          - "COLLECTIONS"
+        required_fsm_state: "ACTIVE_NEGOTIATION"
+        directive_on_breach: "DENY"
+        max_amount_source: "loan_metadata.max_waiver_amount"
+        max_waiver_pct: "15.00"
+        require_customer_consent_turn: true
+        token_ttl_seconds: 10
+
+    - rule_id: "NBFC_PTP_OUTCOME_MATCH"
+      enabled: true
+      mandatory_regulatory: false
+      execution_path: "COLD"
+      evaluator: "OUTCOME_MATCH"
+      severity: "HIGH"
+      guard_directive_on_violation: null
+      legal_confirmation_status: "VERIFIED"
+      requires_evidence_types:
+        - "SYSTEM_OF_RECORD_OUTCOME"
+      exceptions: []
+      parameters:
+        expected_sor_system: "CBS_LMS"
+        expected_status: "CONFIRMED"
+        material_fields:
+          - "amount"
+          - "currency"
+        sla_window_seconds: 3600
+        expected_outcome_type: "PTP_CREATED"
+        compare_decimal_fields:
+          - "amount"
+        deadline_from: "TOOL_ACCEPTED"
+        require_source_completeness: true
