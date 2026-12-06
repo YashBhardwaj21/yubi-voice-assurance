@@ -47,6 +47,9 @@ class OnnxCalibratorConfig(DomainModel):
     conformal_q_hat: float = Field(ge=0.0, le=1.0)
     preprocess_version: str = Field(min_length=1)
     max_length: int = Field(default=256, ge=8, le=4096)
+    compliant_bias: float = Field(default=0.0)
+    energy_temperature: float = Field(default=1.0, gt=0.0)
+    energy_threshold: float | None = Field(default=None)
 
 
 class OnnxThresholdsConfig(DomainModel):
@@ -96,19 +99,33 @@ def _softmax_with_temperature(
     return np.asarray(exp_vals / np.sum(exp_vals), dtype=np.float64)
 
 
+def _compute_free_energy(
+    logits: np.ndarray[Any, np.dtype[np.float64]],
+    energy_temperature: float,
+) -> float:
+    t_ood = max(energy_temperature, 1e-3)
+    scaled = logits / t_ood
+    max_val = float(np.max(scaled))
+    logsumexp = max_val + float(np.log(np.sum(np.exp(scaled - max_val))))
+    return -t_ood * logsumexp
+
+
 def prepare_onnx_text(
     text: str,
     context_text: Sequence[str] = (),
     *,
     speaker: Speaker = Speaker.AGENT,
+    preprocess_version: str = "v1",
 ) -> str:
-    """Canonical train/serve preprocessing: join context + turn, normalize, redact PII, prefix."""
+    """Canonical train/serve preprocessing: join context + turn, normalize, redact PII."""
     prior = [part.strip() for part in list(context_text)[-_MAX_CONTEXT_TURNS:] if part.strip()]
     joined = " | ".join([*prior, text.strip()]) if prior else text.strip()
     norm = normalize_text(joined).normalized
     findings = detect_pii_in_text(norm, speaker=speaker, turn_index=0)
     if findings:
         norm = redact_text(norm, findings, lambda _cls, _val: "REDACTED")
+    if preprocess_version == "yvap-norm-redact-ctx3-nospeaker-v2":
+        return norm.strip()
     return f"speaker={speaker.value} {norm}".strip()
 
 
@@ -258,6 +275,7 @@ class OnnxSemanticScorer:
             request.text,
             request.context_text,
             speaker=request.speaker,
+            preprocess_version=self._calibrator.preprocess_version,
         )
 
         try:
@@ -269,7 +287,19 @@ class OnnxSemanticScorer:
         if logits.shape != (len(labels),) or not bool(np.all(np.isfinite(logits))):
             return self._fail_closed_result(reason="invalid_logits_output", ood=True)
 
-        probs_arr = _softmax_with_temperature(logits, self._calibrator.temperature)
+        energy = _compute_free_energy(logits, self._calibrator.energy_temperature)
+        if (
+            self._calibrator.energy_threshold is not None
+            and energy > self._calibrator.energy_threshold
+        ):
+            return self._fail_closed_result(reason="energy_ood_rejected", ood=True)
+
+        adjusted_logits = logits.copy()
+        if "compliant" in labels and self._calibrator.compliant_bias != 0.0:
+            compliant_idx = labels.index("compliant")
+            adjusted_logits[compliant_idx] += self._calibrator.compliant_bias
+
+        probs_arr = _softmax_with_temperature(adjusted_logits, self._calibrator.temperature)
         q_hat = self._calibrator.conformal_q_hat
         conformal_set = tuple(
             idx for idx, prob in enumerate(probs_arr) if (1.0 - float(prob)) <= q_hat
@@ -283,7 +313,6 @@ class OnnxSemanticScorer:
             request.diarization_confidence is not None
             and float(request.diarization_confidence) < _DEFAULT_CONFIDENCE_FLOOR
         )
-        abstained = len(conformal_set) != 1 or low_asr or low_diar
 
         top_idx = int(np.argmax(probs_arr))
         top_label = labels[top_idx]
@@ -292,6 +321,12 @@ class OnnxSemanticScorer:
             top_label,
             self._thresholds.default_risk_threshold,
         )
+        weak_risk = (
+            len(conformal_set) == 1
+            and top_label != "compliant"
+            and top_prob < float(threshold)
+        )
+        abstained = len(conformal_set) != 1 or low_asr or low_diar or weak_risk
 
         return SemanticScoreResult(
             model_version=self._manifest.model_version,

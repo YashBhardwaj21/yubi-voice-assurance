@@ -27,7 +27,16 @@ _LABELS = (
 )
 
 
-def _write_valid_bundle(bundle_dir: Path, *, q_hat: float = 0.25) -> Path:
+def _write_valid_bundle(
+    bundle_dir: Path,
+    *,
+    q_hat: float = 0.25,
+    preprocess_version: str = "v1",
+    compliant_bias: float = 0.0,
+    energy_temperature: float = 1.0,
+    energy_threshold: float | None = None,
+    coercion_threshold: float = 0.45,
+) -> Path:
     bundle_dir.mkdir(parents=True, exist_ok=True)
     (bundle_dir / "tokenizer").mkdir(exist_ok=True)
     onnx_bytes = b"dummy-onnx-model-bytes-for-checksum-test"
@@ -44,8 +53,11 @@ def _write_valid_bundle(bundle_dir: Path, *, q_hat: float = 0.25) -> Path:
                 "temperature": 1.2,
                 "conformal_alpha": 0.1,
                 "conformal_q_hat": q_hat,
-                "preprocess_version": "v1",
+                "preprocess_version": preprocess_version,
                 "max_length": 256,
+                "compliant_bias": compliant_bias,
+                "energy_temperature": energy_temperature,
+                "energy_threshold": energy_threshold,
             }
         ),
         encoding="utf-8",
@@ -54,7 +66,7 @@ def _write_valid_bundle(bundle_dir: Path, *, q_hat: float = 0.25) -> Path:
         json.dumps(
             {
                 "default_risk_threshold": 0.5,
-                "per_class_thresholds": {"coercion": 0.45, "compliant": 0.6},
+                "per_class_thresholds": {"coercion": coercion_threshold, "compliant": 0.6},
             }
         ),
         encoding="utf-8",
@@ -225,3 +237,72 @@ def test_container_onnx_backend_switch_and_tfidf_default(
     monkeypatch.setenv("YVAP_ONNX_BUNDLE_DIR", str(tampered_bundle))
     with pytest.raises(ModelIntegrityError, match="SHA-256 mismatch"):
         build_container()
+
+
+@pytest.mark.asyncio
+async def test_v2_speaker_free_parity_compliant_bias_energy_ood_and_weak_risk(
+    tmp_path: Path,
+) -> None:
+    # 1. v2 preprocessing omits speaker=<role> prefix
+    v2_text = prepare_onnx_text(
+        "Please pay your EMI tomorrow.",
+        context_text=("Hello",),
+        speaker=Speaker.AGENT,
+        preprocess_version="yvap-norm-redact-ctx3-nospeaker-v2",
+    )
+    assert not v2_text.startswith("speaker=")
+    assert v2_text == "Hello | Please pay your EMI tomorrow."
+
+    # 2. compliant_bias shifts probability toward compliant
+    bias_bundle = _write_valid_bundle(
+        tmp_path / "bundle_v2_bias",
+        q_hat=0.40,
+        preprocess_version="yvap-norm-redact-ctx3-nospeaker-v2",
+        compliant_bias=3.0,
+    )
+    seen: list[str] = []
+
+    def _equal_logits(txt: str, _ml: int) -> list[float]:
+        seen.append(txt)
+        return [1.0, 1.0, 1.0, 1.0]
+
+    bias_scorer = OnnxSemanticScorer.load_from_bundle(bias_bundle, logit_runner=_equal_logits)
+    bias_res = await bias_scorer.score(_make_request(), timeout_ms=500)
+    assert seen and not seen[0].startswith("speaker=")
+    assert bias_res.abstained is False
+    assert bias_res.conformal_set == (0,)
+    assert bias_res.label_probabilities["compliant"] > 0.7
+
+    # 3. Energy OOD gate: E(x) = -T * logsumexp(logits / T)
+    # For logits=[0, 0, 0, 0], T=1.0 -> E(x) = -ln(4) ~= -1.386; threshold=-2.0 triggers OOD
+    ood_bundle = _write_valid_bundle(
+        tmp_path / "bundle_v2_ood",
+        preprocess_version="yvap-norm-redact-ctx3-nospeaker-v2",
+        energy_temperature=1.0,
+        energy_threshold=-2.0,
+    )
+    ood_scorer = OnnxSemanticScorer.load_from_bundle(
+        ood_bundle,
+        logit_runner=lambda _txt, _ml: [0.0, 0.0, 0.0, 0.0],
+    )
+    ood_res = await ood_scorer.score(_make_request(), timeout_ms=500)
+    assert ood_res.abstained is True
+    assert ood_res.out_of_distribution is True
+    assert ood_res.conformal_set == ()
+
+    # 4. Weak-risk singleton (prob < risk_threshold) -> abstained=True (never coerced to compliant)
+    weak_bundle = _write_valid_bundle(
+        tmp_path / "bundle_v2_weak",
+        q_hat=0.35,
+        preprocess_version="yvap-norm-redact-ctx3-nospeaker-v2",
+        coercion_threshold=0.90,
+    )
+    weak_scorer = OnnxSemanticScorer.load_from_bundle(
+        weak_bundle,
+        logit_runner=lambda _txt, _ml: [0.0, 2.2, 0.0, 0.0],
+    )
+    weak_res = await weak_scorer.score(_make_request(), timeout_ms=500)
+    assert weak_res.conformal_set == (1,)
+    assert weak_res.label_probabilities["coercion"] < 0.90
+    assert weak_res.abstained is True
+    assert weak_res.out_of_distribution is False
