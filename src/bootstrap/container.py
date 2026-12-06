@@ -14,7 +14,8 @@ from src.adapters.outbound.crypto_signer import CryptoCheckpointSigner, LocalEvi
 from src.adapters.outbound.local_bus import LocalEventBus
 from src.adapters.outbound.mock_sor import MockSoRConnector
 from src.adapters.outbound.observability import LocalTelemetrySink
-from src.adapters.outbound.semantic_scorer import OfflineSemanticScorer
+from src.adapters.outbound.onnx_semantic_scorer import OnnxSemanticScorer
+from src.adapters.outbound.semantic_scorer import ModelIntegrityError, OfflineSemanticScorer
 from src.adapters.outbound.sqlite_ledger import SqliteLedgerStore, SqliteOutboxAdapter
 from src.adapters.outbound.yaml_policy_repo import YamlPolicyRepository
 from src.application.audit_service import AuditService
@@ -26,6 +27,7 @@ from src.application.policy_service import PolicyService
 from src.application.reconciliation_service import ReconciliationService
 from src.application.replay_gate_service import ReplayGateService
 from src.application.review_service import ReviewService
+from src.domain.ports import SemanticScorer
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,8 @@ class AppSettings:
     sqlite_path: Path = Path(".yvap_data/ledger.db")
     vault_dir: Path = Path(".yvap_data/vault")
     model_manifest_path: Path | None = None
+    semantic_backend: str = "tfidf"
+    onnx_bundle_dir: Path | None = None
     vault_kek_bytes: bytes | None = None
     pii_pepper_bytes: bytes | None = None
     ed25519_private_key_pem: bytes | None = None
@@ -52,6 +56,8 @@ class AppSettings:
     def from_env(cls) -> AppSettings:
         """Load AppSettings from YVAP_* environment variables."""
         manifest_raw = os.environ.get("YVAP_MODEL_MANIFEST_PATH")
+        semantic_backend = os.environ.get("YVAP_SEMANTIC_BACKEND", "tfidf").strip().lower()
+        onnx_bundle_raw = os.environ.get("YVAP_ONNX_BUNDLE_DIR")
         kek_b64 = os.environ.get("YVAP_VAULT_KEK_B64")
         pepper_b64 = os.environ.get("YVAP_PII_PEPPER_B64")
         ed_pem = os.environ.get("YVAP_ED25519_PRIVATE_KEY_PEM")
@@ -63,6 +69,8 @@ class AppSettings:
             sqlite_path=Path(os.environ.get("YVAP_SQLITE_PATH", ".yvap_data/ledger.db")),
             vault_dir=Path(os.environ.get("YVAP_VAULT_DIR", ".yvap_data/vault")),
             model_manifest_path=Path(manifest_raw) if manifest_raw else None,
+            semantic_backend=semantic_backend,
+            onnx_bundle_dir=Path(onnx_bundle_raw) if onnx_bundle_raw else None,
             vault_kek_bytes=base64.b64decode(kek_b64) if kek_b64 else None,
             pii_pepper_bytes=base64.b64decode(pepper_b64) if pepper_b64 else None,
             ed25519_private_key_pem=ed_pem.encode("utf-8") if ed_pem else None,
@@ -86,7 +94,7 @@ class AppContainer:
     event_bus: LocalEventBus
     telemetry: LocalTelemetrySink
     sor_connector: MockSoRConnector
-    semantic_scorer: OfflineSemanticScorer | None
+    semantic_scorer: SemanticScorer | None
     policy_service: PolicyService
     guard_service: GuardService
     ingestion_service: IngestionService
@@ -118,9 +126,18 @@ def build_container(settings: AppSettings | None = None) -> AppContainer:
     # 1. Policy repository (fail-closed if YAML invalid or directory missing)
     policy_repo = YamlPolicyRepository(cfg.policies_dir)
 
-    # 2. Optional offline semantic scorer (fail-closed if manifest/artifact tampered)
-    scorer: OfflineSemanticScorer | None = None
-    if cfg.model_manifest_path is not None:
+    # 2. Optional offline semantic scorer (fail-closed if manifest/bundle tampered)
+    if cfg.semantic_backend not in {"tfidf", "onnx"}:
+        raise ModelIntegrityError(f"Unsupported semantic backend: {cfg.semantic_backend!r}")
+
+    scorer: SemanticScorer | None = None
+    if cfg.semantic_backend == "onnx":
+        if cfg.onnx_bundle_dir is None:
+            raise ModelIntegrityError(
+                "YVAP_ONNX_BUNDLE_DIR must be set when YVAP_SEMANTIC_BACKEND=onnx"
+            )
+        scorer = OnnxSemanticScorer.load_from_bundle(cfg.onnx_bundle_dir)
+    elif cfg.model_manifest_path is not None:
         scorer = OfflineSemanticScorer.load_from_manifest(cfg.model_manifest_path)
 
     # 3. Persistent SQLite WAL ledger & outbox

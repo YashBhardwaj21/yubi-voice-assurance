@@ -43,6 +43,7 @@ APPROVED_40_MODULES: frozenset[str] = frozenset(
         "src/adapters/outbound/yaml_policy_repo.py",
         "src/adapters/outbound/crypto_signer.py",
         "src/adapters/outbound/semantic_scorer.py",
+        "src/adapters/outbound/onnx_semantic_scorer.py",
         "src/adapters/outbound/synthetic_generator.py",
         "src/adapters/outbound/local_bus.py",
         "src/adapters/outbound/mock_sor.py",
